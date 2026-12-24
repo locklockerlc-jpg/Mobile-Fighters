@@ -33,7 +33,7 @@ touch buttons.
 
 ## 📲 Install
 
-1. Add the `.smod` file to Starling.
+1. Download the `.smod` file from [Releases](https://github.com/locklockerlc-jpg/Mobile-Fighters/releases/latest), and add it to Starling.
 2. Tap **Options > Mods > Compile**, and wait for it to finish.
 3. Restart the game.
 
@@ -71,6 +71,10 @@ Use it on the ground to park the jet, then tap the jet to climb in.
 The buttons show jet icons while you fly. This is a preview of the layout:
 
 <img src="page/controls.png" alt="The flight controls">
+
+## 🐛 Found a bug?
+
+This is the first release, so there may be some. [Tell me about it](https://github.com/locklockerlc-jpg/Mobile-Fighters/issues), with your phone and Starling version.
 
 ## 🙏 Credits
 

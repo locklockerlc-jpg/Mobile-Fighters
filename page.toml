@@ -1,4 +1,6 @@
 categories = ["transportation", "equipment"]
+homepage = "https://github.com/locklockerlc-jpg/Mobile-Fighters"
+issues = "https://github.com/locklockerlc-jpg/Mobile-Fighters/issues"
 summary = "Fly an F-22 Raptor on your phone, with jet controls in place of the touch buttons."
 description = """
 **Mobile Fighters** adds an F-22 Raptor you can board and fly, made for phones first.
@@ -24,5 +26,9 @@ Fan-made, and not connected to SKY ACES, Lockheed Martin or the US Air Force. Th
 """
 
 [[screenshots]]
-path = "page/flying.png"
-caption = "The F-22 Raptor in flight"
+path = "page/jet.png"
+caption = "The F-22 Raptor from three sides (drawn from the mod's model, not a game screenshot)"
+
+[[screenshots]]
+path = "page/controls.png"
+caption = "The flight controls (a drawing of the layout, not a game screenshot)"
