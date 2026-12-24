@@ -77,6 +77,8 @@ struct Stick {
     smoke: u8,
     /// The first word of a flight: nothing of the last one's goes with it.
     fresh: bool,
+    /// Which word it is, for the server to say how far it has heard.
+    n: u32,
     /// The jet as this client has flown it. Without it the server flies by the stick.
     flown: Option<Flown>,
 }
@@ -209,6 +211,8 @@ struct Panel {
     firing: bool,
     /// How often the server has put the jet somewhere itself: the pilot's client goes there.
     moved: u8,
+    /// The last word of its pilot's client that the server has heard.
+    heard: u32,
 }
 
 /// Server to the pilot: how high the land ahead is, or will be where it has not come yet.
@@ -349,6 +353,9 @@ fn blows(speed: f64) -> f32 {
 fn far(a: [f64; 3], b: [f64; 3]) -> f64 {
     (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt()
 }
+/// Words of the pilot's client on the way at once, and the ticks after which it speaks up all the same.
+const WORDS: u32 = 3;
+const SPEAKS_UP: u32 = 10;
 /// Ticks without word for which a jet goes on as its pilot's client last had it.
 const GOES_ON: u32 = 6;
 
@@ -564,6 +571,9 @@ struct ClientState {
     darts: Vec<arms::Dart>,
     mirrored: Vec<u32>,
     serial: u32,
+    /// Words sent to the server, and the ticks since the last.
+    said: u32,
+    quiet: u32,
     /// By missile: where it was last tick, and is in this one.
     trails: HashMap<u32, [[f64; 3]; 2]>,
     /// The land beyond the loaded world, and the chunks the game draws, with the tick each was
@@ -756,6 +766,8 @@ impl Default for ClientState {
             darts: Vec::new(),
             mirrored: Vec::new(),
             serial: 0,
+            said: 0,
+            quiet: 0,
             trails: HashMap::new(),
             far: land::Far::default(),
             there: HashMap::new(),
@@ -839,6 +851,18 @@ impl ClientState {
         self.view = view;
         self.view_named = 50;
         self.camera.view(view);
+    }
+
+    /// Whether the server is told of the jet in this tick. A game's server takes in one word a tick at
+    /// most and now and then none: a client that went on regardless would be heard later and later.
+    fn speaks_now(&mut self, fresh: bool) -> bool {
+        self.quiet += 1;
+        let waiting = self.own.map(|o| o.told.heard).filter(|h| *h != 0).map_or(0, |h| self.said.wrapping_sub(h));
+        let may = fresh || waiting < WORDS || self.quiet >= SPEAKS_UP;
+        if may {
+            (self.said, self.quiet) = (self.said.wrapping_add(1).max(1), 0);
+        }
+        may
     }
 
     /// The finger's drag since the last tick, from where the pilot's view is now.
@@ -2496,11 +2520,12 @@ impl Hooks for Mod {
         if left {
             let _ = host.set_local_rotation(look[0], 0.0);
         }
-        let (drag, flown) = {
+        let word = {
             let mut c = lock(&self.client);
             c.finger(look);
             c.held = None;
-            (std::mem::take(&mut c.dragged), c.own.as_mut().map(Own::word))
+            // What is not said now is said with the next word.
+            c.speaks_now(boarded).then(|| (std::mem::take(&mut c.dragged), c.own.as_mut().map(Own::word), c.said))
         };
         if jet.is_none() && hidden.is_none() {
             return;
@@ -2516,6 +2541,7 @@ impl Hooks for Mod {
             let held = if host.set_local_rotation(heading, 0.0).is_ok() { [heading, 0.0] } else { look };
             c.held = Some(held);
         }
+        let Some((drag, flown, n)) = word else { return };
         let [side, throttle] = rules::shape(vector);
         let _ = channel.send(
             host,
@@ -2530,6 +2556,7 @@ impl Hooks for Mod {
                 flare,
                 smoke,
                 fresh: boarded,
+                n,
                 flown,
             },
         );
@@ -3888,6 +3915,7 @@ impl EntityPart for JetPart {
                 lean,
                 firing,
                 moved,
+                heard: stick.map_or(0, |k| k.n),
             };
             let _ = channel.send_tracking_entity(host, jet, false, &panel);
             if let Some(player) = player {
@@ -4241,6 +4269,31 @@ mod tests {
         c.keys.sprint = true;
         c.sprint_key(false);
         assert_eq!(c.mode, 2);
+    }
+
+    #[test]
+    fn the_server_is_never_far_behind_however_slowly_it_listens() {
+        // One word a tick is taken in, and in every eighth none; the answer takes a tick.
+        let mut c = aloft(2, false);
+        c.fly(&Sky, &|_, _| 1.0, [0.0; 2], 0.0);
+        let (mut on_the_way, mut answers, mut most, mut said) = (std::collections::VecDeque::new(), std::collections::VecDeque::new(), 0, 0);
+        for tick in 0..4000u32 {
+            if c.speaks_now(tick == 0) {
+                on_the_way.push_back((c.said, tick));
+                said += 1;
+            }
+            if tick % 8 != 0 && let Some((n, sent)) = on_the_way.pop_front() {
+                most = most.max(tick - sent);
+                answers.push_back(n);
+            }
+            if answers.len() > 1 {
+                c.own.as_mut().unwrap().told.heard = answers.pop_front().unwrap();
+            }
+        }
+        assert!(most <= 4 && said > 2600, "{most} ticks late, {said} words");
+        // A server that says nothing is still told, now and then.
+        c.own.as_mut().unwrap().told.heard = 1;
+        assert!((0..100).filter(|_| c.speaks_now(false)).count() >= 9);
     }
 
     #[test]
