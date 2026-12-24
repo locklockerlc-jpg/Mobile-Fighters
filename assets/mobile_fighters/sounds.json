@@ -1,0 +1,191 @@
+{
+  "engine_low": {
+    "subtitle": "subtitles.mobile_fighters.engine_low",
+    "sounds": [
+      {
+        "name": "mobile_fighters:engine_low",
+        "attenuation_distance": 112
+      }
+    ]
+  },
+  "engine_high": {
+    "subtitle": "subtitles.mobile_fighters.engine_high",
+    "sounds": [
+      {
+        "name": "mobile_fighters:engine_high",
+        "attenuation_distance": 192
+      }
+    ]
+  },
+  "afterburner_loop": {
+    "subtitle": "subtitles.mobile_fighters.afterburner_loop",
+    "sounds": [
+      {
+        "name": "mobile_fighters:afterburner_loop",
+        "attenuation_distance": 256
+      }
+    ]
+  },
+  "engine_start": {
+    "subtitle": "subtitles.mobile_fighters.engine_start",
+    "sounds": [
+      {
+        "name": "mobile_fighters:engine_start",
+        "attenuation_distance": 96
+      }
+    ]
+  },
+  "afterburner_ignite": {
+    "subtitle": "subtitles.mobile_fighters.afterburner_ignite",
+    "sounds": [
+      {
+        "name": "mobile_fighters:afterburner_ignite",
+        "attenuation_distance": 192
+      }
+    ]
+  },
+  "cannon_fire": {
+    "subtitle": "subtitles.mobile_fighters.cannon_fire",
+    "sounds": [
+      {
+        "name": "mobile_fighters:cannon_fire",
+        "attenuation_distance": 192
+      }
+    ]
+  },
+  "cannon_empty": {
+    "subtitle": "subtitles.mobile_fighters.cannon_empty",
+    "sounds": [
+      {
+        "name": "mobile_fighters:cannon_empty",
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "cannon_impact": {
+    "subtitle": "subtitles.mobile_fighters.cannon_impact",
+    "sounds": [
+      {
+        "name": "mobile_fighters:cannon_impact",
+        "attenuation_distance": 96
+      }
+    ]
+  },
+  "impact": {
+    "subtitle": "subtitles.mobile_fighters.impact",
+    "sounds": [
+      {
+        "name": "mobile_fighters:impact",
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "missile_launch": {
+    "subtitle": "subtitles.mobile_fighters.missile_launch",
+    "sounds": [
+      {
+        "name": "mobile_fighters:missile_launch",
+        "attenuation_distance": 192
+      }
+    ]
+  },
+  "weapon_bay_open": {
+    "subtitle": "subtitles.mobile_fighters.weapon_bay_open",
+    "sounds": [
+      {
+        "name": "mobile_fighters:weapon_bay_open",
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "weapon_select": {
+    "subtitle": "subtitles.mobile_fighters.weapon_select",
+    "sounds": [
+      {
+        "name": "mobile_fighters:weapon_select",
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "flare_dispense": {
+    "subtitle": "subtitles.mobile_fighters.flare_dispense",
+    "sounds": [
+      {
+        "name": "mobile_fighters:flare_dispense",
+        "attenuation_distance": 96
+      }
+    ]
+  },
+  "landing_gear": {
+    "subtitle": "subtitles.mobile_fighters.landing_gear",
+    "sounds": [
+      {
+        "name": "mobile_fighters:landing_gear",
+        "attenuation_distance": 32
+      }
+    ]
+  },
+  "missile_warning": {
+    "subtitle": "subtitles.mobile_fighters.missile_warning",
+    "sounds": [
+      {
+        "name": "mobile_fighters:missile_warning",
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "stall_warning": {
+    "subtitle": "subtitles.mobile_fighters.stall_warning",
+    "sounds": [
+      {
+        "name": "mobile_fighters:stall_warning",
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "ejection_seat_fire": {
+    "subtitle": "subtitles.mobile_fighters.ejection_seat_fire",
+    "sounds": [
+      {
+        "name": "mobile_fighters:ejection_seat_fire",
+        "attenuation_distance": 96
+      }
+    ]
+  },
+  "parachute_open": {
+    "subtitle": "subtitles.mobile_fighters.parachute_open",
+    "sounds": [
+      {
+        "name": "mobile_fighters:parachute_open",
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "sonic_boom": {
+    "subtitle": "subtitles.mobile_fighters.sonic_boom",
+    "sounds": [
+      {
+        "name": "mobile_fighters:sonic_boom",
+        "attenuation_distance": 384
+      }
+    ]
+  },
+  "catastrophic_explosion": {
+    "subtitle": "subtitles.mobile_fighters.catastrophic_explosion",
+    "sounds": [
+      {
+        "name": "mobile_fighters:catastrophic_explosion",
+        "attenuation_distance": 256
+      }
+    ]
+  },
+  "explosion_far": {
+    "subtitle": "subtitles.mobile_fighters.explosion_far",
+    "sounds": [
+      {
+        "name": "mobile_fighters:explosion_far",
+        "attenuation_distance": 256
+      }
+    ]
+  }
+}

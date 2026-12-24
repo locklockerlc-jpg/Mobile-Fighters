@@ -1,0 +1,28 @@
+categories = ["transportation", "equipment"]
+summary = "Fly an F-22 Raptor on your phone, with jet controls in place of the touch buttons."
+description = """
+**Mobile Fighters** adds an F-22 Raptor you can board and fly, made for phones first.
+
+## In the air
+- **Steer by touch:** drag on the screen to turn, climb and roll.
+- **Jet buttons:** while you fly, Starling's touch buttons become jet controls with their own icons.
+- **Weapons:** a cannon, homing missiles and flares that draw missiles away.
+- **Speed modes:** Slow, Fast and Realistic, which reaches 670 blocks a second. Realistic can also fly with a terrain radar that helps keep you off the ground.
+- **Four cameras:** Chase, Far, and a steady version of each.
+- Afterburner flames, landing gear, an ejection seat with a parachute, and crashes that leave a crater.
+
+## Getting a jet
+Take it from **Tools & Utilities** in creative, or craft it from three iron blocks, a redstone block, two blaze powder and an ender pearl. Use it on the ground to park the jet, then tap the jet to climb in.
+
+Crashes and missiles break blocks, so mind what you have built.
+
+## Credits
+Inspired by [SKY ACES](https://www.curseforge.com/minecraft/mc-mods/fighter-jets-overhaul) by CobraCanaria8. Go and try it if you play Java Edition! Mobile Fighters is a separate mod and uses none of its files.
+
+---
+Fan-made, and not connected to SKY ACES, Lockheed Martin or the US Air Force. The code, model, paint and sounds were made for this mod with the help of AI.
+"""
+
+[[screenshots]]
+path = "page/flying.png"
+caption = "The F-22 Raptor in flight"

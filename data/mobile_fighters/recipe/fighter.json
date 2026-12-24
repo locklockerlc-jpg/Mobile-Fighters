@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " I ",
+    "IRI",
+    "BEB"
+  ],
+  "key": {
+    "I": "minecraft:iron_block",
+    "R": "minecraft:redstone_block",
+    "B": "minecraft:blaze_powder",
+    "E": "minecraft:ender_pearl"
+  },
+  "result": {
+    "id": "mobile_fighters:fighter",
+    "count": 1
+  }
+}

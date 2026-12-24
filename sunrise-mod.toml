@@ -1,0 +1,12 @@
+id = "mobile_fighters"
+name = "Mobile Fighters"
+version = "1.1.1"
+description = "Fly an F-22 Raptor with touch controls made for phones: missiles, flares, cannon, four cameras and three speed modes."
+authors = ["looblca"]
+license = "MIT"
+credits = "Inspired by SKY ACES by CobraCanaria8. Fan-made. Not connected to SKY ACES, Lockheed Martin or the US Air Force."
+side = "both"
+
+[native]
+game = "26.3"
+sunrise = "814d486a73389a36d02a4e5b1e04e43edd13a439"
