@@ -60,6 +60,11 @@ impl Turn {
         let [x, y, z, w] = self.0;
         Self([-x, -y, -z, w]).apply(v)
     }
+    /// How far off `b` points, in degrees.
+    pub fn off(self, b: Self) -> f32 {
+        let near = (0..4).map(|i| self.0[i] * b.0[i]).sum::<f64>().abs().min(1.0);
+        (near.acos() * 2.0).to_degrees() as f32
+    }
     /// Part of the way to `b`, the short way.
     pub fn toward(self, b: Self, part: f64) -> Self {
         let near = (0..4).map(|i| self.0[i] * b.0[i]).sum::<f64>();

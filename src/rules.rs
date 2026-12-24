@@ -1,7 +1,7 @@
 //! The flight model: plain Rust with no game types, so `cargo test` flies it without the game.
 //! Every number here is this port's own tuning, not the original mod's.
 
-use super::turn::Turn;
+use super::{feel::Feel, turn::Turn};
 
 /// How the jet flies. Speeds are in blocks per tick: 1.0 is 20 blocks a second.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -20,12 +20,12 @@ pub struct Tuning {
     gravity: f64,
     bleed: f64,
     /// Degrees a tick the nose turns at most, and the speed past which it turns less.
-    turn: f32,
-    corner: f64,
+    pub turn: f32,
+    pub corner: f64,
     /// Degrees a tick of a stick-held roll.
-    roll: f32,
+    pub roll: f32,
     /// However fast it goes, the nose still turns this much a tick.
-    least: f32,
+    pub least: f32,
     /// The terrain radar flies the height at speeds the world does not load at. Without it the
     /// pilot does, and pays for mistakes.
     pub radar: bool,
@@ -37,20 +37,20 @@ pub struct Tuning {
 pub const MODES: [Tuning; 4] = [
     Tuning {
         name: "SLOW", dry: 0.9, burner: 1.3, high: None, takeoff: 0.5, stall: 0.35, accel: 0.02, gravity: 0.006,
-        bleed: 0.0, turn: 7.5, corner: 9.0, roll: 18.0, least: 0.7, radar: false, shown: 72.0,
+        bleed: 0.0, turn: 10.0, corner: 9.0, roll: 26.0, least: 0.7, radar: false, shown: 72.0,
     },
     Tuning {
         name: "FAST", dry: 2.4, burner: 3.6, high: None, takeoff: 0.9, stall: 0.6, accel: 0.03, gravity: 0.015,
-        bleed: 0.0, turn: 7.0, corner: 9.0, roll: 20.0, least: 0.7, radar: false, shown: 72.0,
+        bleed: 0.0, turn: 10.0, corner: 9.0, roll: 28.0, least: 0.7, radar: false, shown: 72.0,
     },
     REAL,
-    Tuning { name: "REALISTIC + RADAR", least: 0.7, radar: true, ..REAL },
+    Tuning { name: "REALISTIC + RADAR", least: 1.6, radar: true, ..REAL },
 ];
 /// Heavy: slow to gather speed, climbs and turns cost it, and it turns wide when fast. With
 /// the burner it reaches the real aircraft's 2,412 km/h: 670 blocks a second.
 const REAL: Tuning = Tuning {
     name: "REALISTIC", dry: 2.2, burner: 4.0, high: Some([24.0, 33.5]), takeoff: 1.1, stall: 0.75, accel: 0.013, gravity: 0.028,
-    bleed: 0.002, turn: 5.5, corner: 2.6, roll: 17.0, least: 2.4, radar: false, shown: 72.0,
+    bleed: 0.0015, turn: 8.0, corner: 2.6, roll: 24.0, least: 3.5, radar: false, shown: 72.0,
 };
 pub const DEFAULT_MODE: u8 = 1;
 
@@ -62,7 +62,7 @@ pub fn tuning(mode: u8) -> &'static Tuning {
 /// thumb pushing up does not also roll, and one pushing sideways does not touch the throttle.
 pub fn shape([side, forward]: [f32; 2]) -> [f32; 2] {
     let axis = |v: f32, other: f32| {
-        let dead = 0.15 + 0.35 * other.abs().min(1.0);
+        let dead = 0.12 + 0.28 * other.abs().min(1.0);
         ((v.abs().min(1.0) - dead) / (1.0 - dead)).max(0.0).copysign(v)
     };
     [axis(side, forward), axis(forward, side)]
@@ -84,23 +84,9 @@ pub const CEILING: f64 = 330.0;
 const HIGH_ACCEL: f64 = 0.16;
 const HIGH_DRAG: f64 = 0.25;
 const GRAVITY: f64 = 0.05;
-/// Degrees of pull and of roll for one of the finger's.
-const PULL: f32 = 1.6;
-const TWIST: f32 = 2.2;
-/// How much of what is asked is asked of the next tick, and of the stick's full roll how much.
-const EAGER: f32 = 0.5;
-const STICK: f32 = 0.7;
-/// Ticks of turning a finger can ask for ahead: more would be lag.
-const AHEAD: f32 = 10.0;
-/// How fast the pull and the roll take hold, and die away: enough to be
-/// smooth, too little to be felt as a wait.
-const TAKES: [f32; 2] = [0.7, 0.8];
 /// How much of the way to the nose the path comes round in a tick, and at radar speeds.
-const GRIP: f64 = 0.4;
-const GRIP_FAST: f64 = 0.6;
-/// Banked less than this with nobody rolling it, the jet brings its wings level.
-const SETTLES: f32 = 14.0;
-
+const GRIP: f64 = 0.55;
+const GRIP_FAST: f64 = 0.75;
 /// What the pilot asks for this tick.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Controls {
@@ -116,6 +102,9 @@ pub struct Controls {
     /// How far the finger has gone since the last tick, in degrees: right (positive) and down.
     /// Up pulls the nose up as the pilot sees it, sideways rolls.
     pub drag: [f32; 2],
+    /// Where the pilot's own client has already turned the jet: yaw, pitch and roll. In the air it
+    /// goes by this alone.
+    pub held: Option<[f32; 3]>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -130,9 +119,7 @@ pub struct Flight {
     pub fall: f64,
     /// The turn under way, in degrees a tick.
     pub turn: f32,
-    /// What is still to do of the finger's pull and roll, in degrees, and the rates it is done at.
-    pub asked: [f32; 2],
-    pub rate: [f32; 2],
+    pub feel: Feel,
     /// Where it is really going, a unit vector: the nose leads and the jet's weight follows.
     pub way: [f64; 3],
     /// On its wheels last tick.
@@ -195,61 +182,47 @@ impl Flight {
         }
         self.speed = self.speed.clamp(0.0, (burner * 1.15).min(MAX_SPEED).max(self.speed.min(MAX_SPEED)));
 
-        let authority = (self.speed / t.takeoff).clamp(0.0, 1.0) as f32;
+        let held = c.held.filter(|h| !grounded && h.iter().all(|v| v.is_finite()));
         let drag = c.drag.map(|v| finite(v).clamp(-180.0, 180.0));
         if grounded != self.down {
             // Off the ground, what is left of the pull goes on.
-            let left = if grounded { 0.0 } else { (self.asked[0] - self.pitch).min(0.0) };
-            (self.asked, self.rate, self.down) = ([left, 0.0], [0.0; 2], grounded);
+            let left = if grounded { 0.0 } else { (self.feel.asked[0] - self.pitch).min(0.0) };
+            (self.feel, self.down) = (Feel { asked: [left, 0.0], ..Feel::default() }, grounded);
         }
         if grounded {
             // Nose wheel: the stick steers, and so does the finger, but only while rolling.
             let rolling = (self.speed * 4.0).min(1.0) as f32;
-            self.asked[1] = (self.asked[1] + drag[0]).clamp(-60.0, 60.0);
-            let steer = (self.asked[1] * 0.15).clamp(-2.5, 2.5);
-            self.asked[1] = self.asked[1] * 0.96 - steer * rolling;
+            self.feel.asked[1] = (self.feel.asked[1] + drag[0]).clamp(-60.0, 60.0);
+            let steer = (self.feel.asked[1] * 0.15).clamp(-2.5, 2.5);
+            self.feel.asked[1] = self.feel.asked[1] * 0.96 - steer * rolling;
             self.yaw = wrap(self.yaw + (steer - side * 2.5) * rolling);
             self.turn = 0.0;
             self.roll = wrap(self.roll) * 0.7;
             // A pull up lifts the nose as soon as there is speed to fly.
-            self.asked[0] = (self.asked[0] + drag[1] * PULL).clamp(-25.0, 5.0);
-            let want = if self.speed >= t.takeoff { self.asked[0].min(0.0) } else { 0.0 };
+            self.feel.asked[0] = (self.feel.asked[0] + drag[1] * super::feel::PULL).clamp(-25.0, 5.0);
+            let want = if self.speed >= t.takeoff { self.feel.asked[0].min(0.0) } else { 0.0 };
             self.pitch += (want - self.pitch).clamp(-2.0, 2.0);
-        } else {
-            // All of it as the pilot sees it, whichever way up: a pull held on is a loop.
-            let most = t.turn * (t.corner / self.speed.max(0.1)).min(1.0) as f32;
-            let most = most.max(t.least);
-            let limits = [most, t.roll];
-            let finger = [drag[1] * PULL, drag[0] * TWIST];
-            let stick = [0.0, -side * t.roll * STICK];
-            for i in 0..2 {
-                let far = limits[i] * AHEAD;
-                self.asked[i] = (self.asked[i] + finger[i]).clamp(-far, far);
-                let by = (self.asked[i] * EAGER).clamp(-limits[i], limits[i]);
-                self.rate[i] += ((by + stick[i]).clamp(-limits[i], limits[i]) * authority - self.rate[i]) * TAKES[i];
-                // The rate trails what it is told by a little, and makes all of it good.
-                self.asked[i] -= by * authority;
-            }
-            let (mut nose, mut roll) = (self.rate[0], self.rate[1]);
-            if side.abs() < 0.05 && self.asked[1].abs() < 2.0 && self.roll.abs() < SETTLES && self.pitch.abs() < 60.0 {
-                roll -= self.roll * 0.08;
-            }
-            // As good as level is meant level, which counts at 670 blocks a second.
-            if self.asked[0].abs() < 0.3 && nose.abs() < 0.1 && self.pitch.abs() < 3.0 && self.roll.abs() < 60.0 {
-                nose -= self.pitch * 0.05;
-            }
+        } else if let Some([yaw, pitch, roll]) = held {
             let was = Turn::new(self.yaw, self.pitch, self.roll);
-            // A banked wing pulls the jet round, the more the steeper.
-            let bank = was.apply([1.0, 0.0, 0.0])[1] as f32;
-            let round = bank * most * 0.6 * authority;
-            self.turn = self.rate[0].hypot(round);
-            [self.yaw, self.pitch, self.roll] = was.pull(nose, roll).head(round).angles(self.yaw);
+            self.feel = Feel::default();
+            (self.yaw, self.pitch, self.roll) = (wrap(yaw), pitch.clamp(-90.0, 90.0), wrap(roll));
+            // Two ticks of the client's may come in one of the server's.
+            let turned = was.off(Turn::new(self.yaw, self.pitch, self.roll));
+            self.turn = turned.min(super::feel::limits(t, self.speed)[0]);
+        } else {
+            let was = Turn::new(self.yaw, self.pitch, self.roll);
+            self.feel.finger(drag, t, self.speed);
+            let (now, turned) = self.feel.steer(was, t, self.speed, side, 1.0);
+            self.turn = turned;
+            [self.yaw, self.pitch, self.roll] = now.angles(self.yaw);
         }
 
         // Too slow to hold height: the sink grows and the nose drops, until speed is back.
         if self.speed < t.stall && !grounded {
             self.fall = (self.fall + GRAVITY * (1.0 - self.speed / t.stall)).min(2.5);
-            self.pitch = (self.pitch + 1.0).min(self.pitch.max(35.0));
+            if held.is_none() {
+                self.pitch = sag(self.pitch, 1.0);
+            }
         } else {
             self.fall *= 0.8;
             if self.fall < 0.01 {
@@ -283,6 +256,11 @@ impl Flight {
     }
 }
 
+/// The nose of a stalling jet, `ticks` later.
+pub fn sag(pitch: f32, ticks: f32) -> f32 {
+    (pitch + ticks).min(pitch.max(35.0))
+}
+
 /// How hard the jet struck something: its speed (`want`) along each axis that collision cut short
 /// (`got`), however little of the tick was left by then. A landing's is softened by the gear.
 pub fn impact(want: [f64; 3], got: [f64; 3]) -> f64 {
@@ -310,6 +288,7 @@ pub fn scrape(speed: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::feel::{PULL, SETTLES, TWIST};
 
     fn fly(f: &mut Flight, c: Controls, grounded: bool, ticks: u32) -> [f64; 3] {
         let mut at = [0.0; 3];
@@ -365,13 +344,15 @@ mod tests {
             fly(&mut f, Controls { mode, ..Default::default() }, false, 2);
             let c = Controls { drag: [0.0, -8.0], mode, ..Default::default() };
             let mut most = 0.0f64;
-            for _ in 0..20 {
+            for _ in 0..6 {
                 let v = f.step(c, false);
-                let path = v[1].atan2(v[2]).to_degrees();
-                most = most.max(-f64::from(f.pitch) - path);
+                let nose = forward(f.yaw, f.pitch);
+                let long = v.iter().map(|v| v * v).sum::<f64>().sqrt().max(1.0e-6);
+                let near = (0..3).map(|i| nose[i] * v[i] / long).sum::<f64>().min(1.0);
+                most = most.max(near.acos().to_degrees());
             }
             assert!((3.0..25.0).contains(&most), "mode {mode}: nose {most} degrees above the path");
-            f.asked = [0.0; 2];
+            f.feel.asked = [0.0; 2];
             let v = fly(&mut f, Controls { mode, ..Default::default() }, false, 40);
             assert!(v[1] > 5.0);
             let nose = forward(f.yaw, f.pitch);
@@ -387,7 +368,7 @@ mod tests {
             fly(&mut f, c, false, 20);
             f.turn
         };
-        assert!(round(2) > 1.6 && round(3) < 0.8, "{} {}", round(2), round(3));
+        assert!(round(2) > 1.6 && round(3) < round(2) * 0.6, "{} {}", round(2), round(3));
     }
 
     #[test]
@@ -495,7 +476,7 @@ mod tests {
             let c = Controls { mode: 2, high: true, ..Default::default() };
             fly(&mut f, Controls { drag: [0.0, -40.0], ..c }, false, 20);
             fly(&mut f, c, false, 25);
-            assert!(f.rate[0].abs() < 0.2, "{f:?}");
+            assert!(f.feel.rate[0].abs() < 0.2, "{f:?}");
         }
     }
 
@@ -552,7 +533,7 @@ mod tests {
         };
         let (fast, real) = (turn(1, 3.6), turn(2, 4.0));
         assert!((fast.1 - 3.6).abs() < 0.05, "{fast:?}");
-        assert!(real.1 < 3.95 && real.0 < fast.0 * 0.65 && fast.0 > 6.0, "{real:?} {fast:?}");
+        assert!(real.1 < 3.95 && real.0 < fast.0 * 0.75 && fast.0 > 6.0, "{real:?} {fast:?}");
     }
 
     #[test]
@@ -599,9 +580,28 @@ mod tests {
     }
 
     #[test]
+    fn in_the_air_it_goes_where_the_pilots_client_turned_it_and_on_the_ground_it_does_not() {
+        for mode in ALL {
+            let mut f = cruise(mode);
+            // A drag that came with it is in it already.
+            let c = Controls { mode, held: Some([40.0, -20.0, 30.0]), drag: [50.0, 50.0], ..Default::default() };
+            f.step(c, false);
+            assert_eq!([f.yaw, f.pitch, f.roll], [40.0, -20.0, 30.0]);
+            fly(&mut f, c, false, 12);
+            let nose = forward(40.0, -20.0);
+            assert!((0..3).all(|i| (f.way[i] - nose[i]).abs() < 0.03) && f.turn < 0.1, "{f:?}");
+            fly(&mut f, Controls { held: None, drag: [0.0; 2], ..c }, false, 1);
+            assert!((f.pitch + 20.0).abs() < 0.5, "and carries on when word of it stops: {f:?}");
+            let mut f = Flight { speed: 0.4, mode, ..Default::default() };
+            fly(&mut f, Controls { drag: [0.0; 2], ..c }, true, 3);
+            assert!(f.yaw == 0.0 && f.roll == 0.0, "{f:?}");
+        }
+    }
+
+    #[test]
     fn hostile_input_stays_finite() {
         let mut f = Flight { throttle: 1.0, speed: 2.0, ..Default::default() };
-        let c = Controls { throttle: f32::NAN, side: f32::INFINITY, mode: 200, high: true, open: true, drag: [f32::NAN, f32::NEG_INFINITY] };
+        let c = Controls { throttle: f32::NAN, side: f32::INFINITY, mode: 200, high: true, open: true, drag: [f32::NAN, f32::NEG_INFINITY], held: Some([f32::NAN; 3]) };
         let at = fly(&mut f, c, false, 50);
         assert!(at.iter().all(|v| v.is_finite()) && f.yaw.is_finite() && f.pitch.is_finite() && f.roll.is_finite());
     }

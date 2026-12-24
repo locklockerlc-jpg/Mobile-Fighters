@@ -7,12 +7,8 @@
   "death.attack.mobile_fighters.cannon.player": "%1$s was shot down from %2$s",
   "death.attack.mobile_fighters.missile": "%1$s was hit by a missile",
   "death.attack.mobile_fighters.missile.player": "%1$s was hit by a missile from %2$s",
-  "subtitles.mobile_fighters.engine_low": "Jet engine hums",
-  "subtitles.mobile_fighters.engine_high": "Jet engine roars",
-  "subtitles.mobile_fighters.afterburner_loop": "Afterburner roars",
   "subtitles.mobile_fighters.engine_start": "Jet engine starts",
   "subtitles.mobile_fighters.afterburner_ignite": "Afterburner lights",
-  "subtitles.mobile_fighters.cannon_fire": "Cannon fires",
   "subtitles.mobile_fighters.cannon_empty": "Cannon clicks",
   "subtitles.mobile_fighters.cannon_impact": "Shells hit",
   "subtitles.mobile_fighters.impact": "Jet scrapes",
@@ -27,5 +23,13 @@
   "subtitles.mobile_fighters.parachute_open": "Parachute opens",
   "subtitles.mobile_fighters.sonic_boom": "Sonic boom",
   "subtitles.mobile_fighters.catastrophic_explosion": "Jet explodes",
-  "subtitles.mobile_fighters.explosion_far": "Explosion"
+  "subtitles.mobile_fighters.explosion_far": "Explosion",
+  "subtitles.mobile_fighters.cockpit_roar": "Jet engine roars",
+  "subtitles.mobile_fighters.cockpit_whine": "Turbine whines",
+  "subtitles.mobile_fighters.cockpit_burner": "Afterburner roars",
+  "subtitles.mobile_fighters.cockpit_wind": "Air rushes by",
+  "subtitles.mobile_fighters.cockpit_gun": "Cannon fires",
+  "subtitles.mobile_fighters.engine": "Jet engine roars",
+  "subtitles.mobile_fighters.afterburner": "Afterburner roars",
+  "subtitles.mobile_fighters.gun": "Cannon fires"
 }

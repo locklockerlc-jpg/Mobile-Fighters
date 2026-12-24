@@ -6,7 +6,8 @@ description = """
 **Mobile Fighters** adds an F-22 Raptor you can board and fly, made for phones first.
 
 ## In the air
-- **Steer by touch:** drag on the screen to turn, climb and roll.
+- **Steer by touch:** drag on the screen to turn, climb and roll. The jet moves right under your finger.
+- **Sound:** engine, afterburner, wind and cannon change with how you fly.
 - **Jet buttons:** while you fly, Starling's touch buttons become jet controls with their own icons.
 - **Weapons:** a cannon, homing missiles and flares that draw missiles away.
 - **Speed modes:** Slow, Fast and Realistic, which reaches 670 blocks a second. Realistic can also fly with a terrain radar that helps keep you off the ground.

@@ -1,28 +1,73 @@
 {
-  "engine_low": {
-    "subtitle": "subtitles.mobile_fighters.engine_low",
+  "cockpit_roar": {
+    "subtitle": "subtitles.mobile_fighters.cockpit_roar",
     "sounds": [
       {
-        "name": "mobile_fighters:engine_low",
-        "attenuation_distance": 112
+        "name": "mobile_fighters:cockpit_roar",
+        "attenuation_distance": 16
       }
     ]
   },
-  "engine_high": {
-    "subtitle": "subtitles.mobile_fighters.engine_high",
+  "cockpit_whine": {
+    "subtitle": "subtitles.mobile_fighters.cockpit_whine",
     "sounds": [
       {
-        "name": "mobile_fighters:engine_high",
+        "name": "mobile_fighters:cockpit_whine",
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "cockpit_burner": {
+    "subtitle": "subtitles.mobile_fighters.cockpit_burner",
+    "sounds": [
+      {
+        "name": "mobile_fighters:cockpit_burner",
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "cockpit_wind": {
+    "subtitle": "subtitles.mobile_fighters.cockpit_wind",
+    "sounds": [
+      {
+        "name": "mobile_fighters:cockpit_wind",
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "cockpit_gun": {
+    "subtitle": "subtitles.mobile_fighters.cockpit_gun",
+    "sounds": [
+      {
+        "name": "mobile_fighters:cockpit_gun",
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "engine": {
+    "subtitle": "subtitles.mobile_fighters.engine",
+    "sounds": [
+      {
+        "name": "mobile_fighters:engine",
         "attenuation_distance": 192
       }
     ]
   },
-  "afterburner_loop": {
-    "subtitle": "subtitles.mobile_fighters.afterburner_loop",
+  "afterburner": {
+    "subtitle": "subtitles.mobile_fighters.afterburner",
     "sounds": [
       {
-        "name": "mobile_fighters:afterburner_loop",
+        "name": "mobile_fighters:afterburner",
         "attenuation_distance": 256
+      }
+    ]
+  },
+  "gun": {
+    "subtitle": "subtitles.mobile_fighters.gun",
+    "sounds": [
+      {
+        "name": "mobile_fighters:gun",
+        "attenuation_distance": 192
       }
     ]
   },
@@ -40,15 +85,6 @@
     "sounds": [
       {
         "name": "mobile_fighters:afterburner_ignite",
-        "attenuation_distance": 192
-      }
-    ]
-  },
-  "cannon_fire": {
-    "subtitle": "subtitles.mobile_fighters.cannon_fire",
-    "sounds": [
-      {
-        "name": "mobile_fighters:cannon_fire",
         "attenuation_distance": 192
       }
     ]

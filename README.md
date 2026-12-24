@@ -6,7 +6,7 @@
 
 **Fly an F-22 Raptor in Minecraft on your phone.**
 
-![Version](https://img.shields.io/badge/version-1.1.3-e8a33d)
+![Version](https://img.shields.io/badge/version-1.2.0-e8a33d)
 ![Minecraft](https://img.shields.io/badge/minecraft-26.3-5b8c3e)
 ![Made for Starling](https://img.shields.io/badge/made_for-Starling-7a3f8f)
 ![Rust](https://img.shields.io/badge/written_in-Rust-b7410e)
@@ -25,7 +25,8 @@ touch buttons.
 
 ## ✨ Features
 
-- 🕹️ Steer by dragging on the screen: turn, climb and roll
+- 🕹️ Steer by dragging on the screen: turn, climb and roll, with the jet moving right under your finger
+- 🔊 Engine, afterburner, wind and cannon sounds that change with how you fly
 - 🚀 Cannon, homing missiles, and flares that draw missiles away
 - ⚡ Slow, Fast and Realistic speed modes, up to 670 blocks a second, with an optional terrain radar
 - 🎥 Four cameras: Chase, Far, and a steady version of each
