@@ -35,6 +35,42 @@
       }
     ]
   },
+  "cockpit_rush": {
+    "subtitle": "subtitles.mobile_fighters.cockpit_rush",
+    "sounds": [
+      {
+        "name": "mobile_fighters:cockpit_rush",
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "cockpit_strain": {
+    "subtitle": "subtitles.mobile_fighters.cockpit_strain",
+    "sounds": [
+      {
+        "name": "mobile_fighters:cockpit_strain",
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "cockpit_roll": {
+    "subtitle": "subtitles.mobile_fighters.cockpit_roll",
+    "sounds": [
+      {
+        "name": "mobile_fighters:cockpit_roll",
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "cockpit_seek": {
+    "subtitle": "subtitles.mobile_fighters.cockpit_seek",
+    "sounds": [
+      {
+        "name": "mobile_fighters:cockpit_seek",
+        "attenuation_distance": 16
+      }
+    ]
+  },
   "cockpit_gun": {
     "subtitle": "subtitles.mobile_fighters.cockpit_gun",
     "sounds": [
@@ -49,7 +85,7 @@
     "sounds": [
       {
         "name": "mobile_fighters:engine",
-        "attenuation_distance": 192
+        "attenuation_distance": 384
       }
     ]
   },
@@ -58,7 +94,7 @@
     "sounds": [
       {
         "name": "mobile_fighters:afterburner",
-        "attenuation_distance": 256
+        "attenuation_distance": 512
       }
     ]
   },
@@ -67,7 +103,7 @@
     "sounds": [
       {
         "name": "mobile_fighters:gun",
-        "attenuation_distance": 192
+        "attenuation_distance": 256
       }
     ]
   },
@@ -161,6 +197,15 @@
       }
     ]
   },
+  "touchdown": {
+    "subtitle": "subtitles.mobile_fighters.touchdown",
+    "sounds": [
+      {
+        "name": "mobile_fighters:touchdown",
+        "attenuation_distance": 64
+      }
+    ]
+  },
   "missile_warning": {
     "subtitle": "subtitles.mobile_fighters.missile_warning",
     "sounds": [
@@ -221,6 +266,78 @@
       {
         "name": "mobile_fighters:explosion_far",
         "attenuation_distance": 256
+      }
+    ]
+  },
+  "voice_pull_up": {
+    "subtitle": "subtitles.mobile_fighters.voice_pull_up",
+    "sounds": [
+      {
+        "name": "mobile_fighters:voice_pull_up",
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "voice_missile": {
+    "subtitle": "subtitles.mobile_fighters.voice_missile",
+    "sounds": [
+      {
+        "name": "mobile_fighters:voice_missile",
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "voice_stall": {
+    "subtitle": "subtitles.mobile_fighters.voice_stall",
+    "sounds": [
+      {
+        "name": "mobile_fighters:voice_stall",
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "voice_eject": {
+    "subtitle": "subtitles.mobile_fighters.voice_eject",
+    "sounds": [
+      {
+        "name": "mobile_fighters:voice_eject",
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "voice_mach_1": {
+    "subtitle": "subtitles.mobile_fighters.voice_mach_1",
+    "sounds": [
+      {
+        "name": "mobile_fighters:voice_mach_1",
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "voice_mach_2": {
+    "subtitle": "subtitles.mobile_fighters.voice_mach_2",
+    "sounds": [
+      {
+        "name": "mobile_fighters:voice_mach_2",
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "voice_fox_two": {
+    "subtitle": "subtitles.mobile_fighters.voice_fox_two",
+    "sounds": [
+      {
+        "name": "mobile_fighters:voice_fox_two",
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "voice_splash": {
+    "subtitle": "subtitles.mobile_fighters.voice_splash",
+    "sounds": [
+      {
+        "name": "mobile_fighters:voice_splash",
+        "attenuation_distance": 16
       }
     ]
   }

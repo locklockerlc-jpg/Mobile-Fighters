@@ -17,9 +17,26 @@ pub struct Quad {
 pub enum Part {
     Body,
     Gear,
-    /// The inside of a nozzle, tinted by the throttle.
+    /// The fire in a nozzle, and the walls it lights, tinted by the throttle.
     Glow,
+    Throat,
+    /// The nozzles, which point the thrust up and down, and the two tailplanes: all of them move.
+    Nozzle,
+    TailLeft,
+    TailRight,
     Flame,
+}
+
+/// How a part stands off its place in a pull up and a roll to the right, both in degrees: how far
+/// it is turned, trailing edge up, and about which point.
+pub fn swung(part: Part, [pull, roll]: [f32; 2]) -> Option<(f32, [f32; 3])> {
+    let (angle, z) = match part {
+        Part::Nozzle | Part::Glow | Part::Throat => (pull * 0.6, TAIL + 0.1),
+        Part::TailLeft => (pull - roll, NOSE - 14.0),
+        Part::TailRight => (pull + roll, NOSE - 14.0),
+        _ => return None,
+    };
+    Some((angle.clamp(-26.0, 26.0), [0.0, AXIS, z]))
 }
 
 /// The sheet's width, and its pixels for a block. tools/paint.py has the same.
@@ -185,66 +202,117 @@ pub fn jet() -> Vec<Quad> {
         let ring = |w: f32, h: f32, z: f32| -> [P; 4] {
             [[x + w, AXIS - h, z], [x + w, AXIS + h, z], [x - w, AXIS + h, z], [x - w, AXIS - h, z]]
         };
-        let (f, b) = (ring(0.44, 0.28, TAIL + 0.12), ring(0.38, 0.21, NOZZLE));
+        let (f, b) = (ring(0.46, 0.31, TAIL + 0.14), ring(0.42, 0.21, NOZZLE));
         for i in 0..4 {
             let j = (i + 1) % 4;
-            s.quad(METAL, [f[i], b[i], b[j], f[j]], 0x60666E, Part::Body);
+            s.quad(METAL, [f[i], b[i], b[j], f[j]], if i % 2 == 0 { 0x6E757E } else { 0x868E98 }, Part::Nozzle);
         }
-        // The dark lip, and the glowing throat inside it.
-        s.quad(DARK, [b[1], b[0], b[3], b[2]], 0xFFFFFF, Part::Body);
-        let g = ring(0.32, 0.15, NOZZLE - 0.01);
-        s.quad(WHITE, [g[1], g[0], g[3], g[2]], 0xFFFFFF, Part::Glow);
+        // The flaps end in teeth, above and below.
+        for up in [1.0f32, -1.0] {
+            const TEETH: usize = 3;
+            let y = AXIS + up * 0.21;
+            for n in 0..TEETH {
+                let at = |i: f32| x + 0.42 - 0.84 * i / TEETH as f32;
+                let (a, b) = ([at(n as f32), y, NOZZLE], [at(n as f32 + 1.0), y, NOZZLE]);
+                let tip = [at(n as f32 + 0.5), y - up * 0.05, NOZZLE - 0.30];
+                for q in [[a, tip, tip, b], [b, tip, tip, a]] {
+                    s.quad(METAL, q, 0x5E646C, Part::Nozzle);
+                }
+            }
+        }
+        // The inside: walls that the fire lights, and the fire at their end.
+        let (lip, deep) = (ring(0.40, 0.19, NOZZLE + 0.005), ring(0.34, 0.16, TAIL + 0.02));
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            s.quad(WHITE, [lip[i], deep[i], deep[j], lip[j]], 0xFFFFFF, Part::Throat);
+        }
+        s.quad(DARK, [b[1], lip[1], lip[2], b[2]], 0xFFFFFF, Part::Nozzle);
+        s.quad(DARK, [lip[0], b[0], b[3], lip[3]], 0xFFFFFF, Part::Nozzle);
+        s.quad(DARK, [b[1], b[0], lip[0], lip[1]], 0xFFFFFF, Part::Nozzle);
+        s.quad(DARK, [lip[2], lip[3], b[3], b[2]], 0xFFFFFF, Part::Nozzle);
+        s.quad(WHITE, [deep[1], deep[0], deep[3], deep[2]], 0xFFFFFF, Part::Glow);
     }
 
     // Wings, swept 42 degrees in front and 17 forward behind, then the tailplanes.
     surface(&mut s, [1.30, 6.10, 12.75], [5.73, 10.10, 11.40], [1.60, 6.10, 6.00, 12.70], 0.17, 12, -0.03);
+    let tail = s.0.len();
     surface(&mut s, [1.15, 12.60, 15.20], [3.74, 14.90, 15.90], [1.60, 12.95, 4.20, 15.90], 0.08, 6, 0.0);
+    for q in &mut s.0[tail..] {
+        q.part = if q.corners[0][0] > 0.0 { Part::TailLeft } else { Part::TailRight };
+    }
 
-    // Two fins, canted 28 degrees.
+    // Two fins, canted 28 degrees: thickest in the middle, with their marking the right way round
+    // on either face.
     for side in [1.0f32, -1.0] {
         let p = |out: f32, up: f32, px: f32| [side * out, AXIS + up, NOSE - px];
         let (lf, lb, hf, hb) = (p(1.18, 0.30, 10.3), p(1.18, 0.20, 13.6), p(2.24, 2.55, 12.1), p(2.24, 2.55, 13.5));
-        let art = FINS[usize::from(side < 0.0)];
-        let View::Swatch([u0, v0, u1, v1]) = art else { continue };
+        let lean = 1.06f32.hypot(2.3);
+        let out = [side * 2.3 / lean, -1.06 / lean, 0.0];
         const ROWS: usize = 6;
+        const THICK: f32 = 0.4;
+        let mix = |a: P, b: P, t: f32| -> P { std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t) };
+        // From the top down, from the front back, on the outer face (1) or the inner (-1).
+        let at = |down: f32, along: f32, face: f32| -> P {
+            let on = mix(mix(hf, lf, down), mix(hb, lb, down), along);
+            let off = if along == THICK { face * (0.035 + 0.075 * down) } else { 0.0 };
+            std::array::from_fn(|i| on[i] + out[i] * off)
+        };
         for n in 0..ROWS {
             let (t, b) = (n as f32 / ROWS as f32, (n + 1) as f32 / ROWS as f32);
-            let mix = |h: P, l: P, t: f32| -> P { std::array::from_fn(|i| h[i] + (l[i] - h[i]) * t) };
-            let row = View::Swatch([u0, v0 + (v1 - v0) * t, u1, v0 + (v1 - v0) * b]);
-            // Seen from the left (+x) the nose is to the left.
-            let [front, front_low] = [mix(hf, lf, t), mix(hf, lf, b)];
-            let [back, back_low] = [mix(hb, lb, t), mix(hb, lb, b)];
-            let from_left = [front, front_low, back_low, back];
-            let from_right = [back, back_low, front_low, front];
-            let (outer, inner) = if side > 0.0 { (from_left, from_right) } else { (from_right, from_left) };
-            s.quad(row, outer, 0xFFFFFF, Part::Body);
-            s.quad(row, inner, 0xFFFFFF, Part::Body);
+            for (from, to) in [(0.0, THICK), (THICK, 1.0)] {
+                for face in [1.0f32, -1.0] {
+                    // Seen from the left (+x) the nose is to the left.
+                    let left = side * face > 0.0;
+                    let View::Swatch([u0, v0, u1, v1]) = FINS[usize::from(!left)] else { continue };
+                    let (u, v) = (|a: f32| u0 + (u1 - u0) * a, |a: f32| v0 + (v1 - v0) * a);
+                    let (a, b2) = if left { (from, to) } else { (to, from) };
+                    let art = if left { [u(from), v(t), u(to), v(b)] } else { [u(1.0 - to), v(t), u(1.0 - from), v(b)] };
+                    s.quad(View::Swatch(art), [at(t, a, face), at(b, a, face), at(b, b2, face), at(t, b2, face)], 0xFFFFFF, Part::Body);
+                }
+            }
         }
     }
 
-    // The gold canopy, over the outline drawn on the sheet (from 1.75 to 6 blocks back).
-    let hoops: [[f32; 3]; 6] = [
-        [1.75, 0.04, 0.30],
-        [2.4, 0.28, 0.70],
-        [3.3, 0.38, 0.98],
+    // The gold canopy, one smooth bubble over the outline drawn on the sheet (from 1.75 to 6
+    // blocks back): half its width and its height above the axis.
+    const HOOPS: [[f32; 3]; 6] = [
+        [1.75, 0.03, 0.28],
+        [2.4, 0.27, 0.69],
+        [3.3, 0.38, 0.97],
         [4.2, 0.40, 1.02],
-        [5.1, 0.32, 0.90],
-        [6.0, 0.06, 0.64],
+        [5.1, 0.33, 0.90],
+        [6.0, 0.05, 0.62],
     ];
-    for pair in hoops.windows(2) {
-        let ring = |h: [f32; 3]| -> [P; 5] {
-            let z = NOSE - h[0];
-            [
-                [h[1], AXIS + 0.25, z],
-                [h[1] * 0.85, AXIS + 0.25 + (h[2] - 0.25) * 0.65, z],
-                [0.0, AXIS + h[2], z],
-                [-h[1] * 0.85, AXIS + 0.25 + (h[2] - 0.25) * 0.65, z],
-                [-h[1], AXIS + 0.25, z],
-            ]
-        };
-        let (f, b) = (ring(pair[0]), ring(pair[1]));
-        for i in 0..4 {
-            s.quad(GOLD, [f[i], b[i], b[i + 1], f[i + 1]], 0xFFFFFF, Part::Body);
+    const LONG: usize = 15;
+    const ROUND: usize = 10;
+    let hoop = |n: usize| -> [f32; 3] {
+        // A curve through the hoops.
+        let t = n as f32 / LONG as f32 * 5.0;
+        let i = (t as usize).min(4);
+        let f = t - i as f32;
+        let h = |k: i32| HOOPS[(i as i32 + k).clamp(0, 5) as usize];
+        std::array::from_fn(|k| {
+            let (a, b, c, d) = (h(-1)[k], h(0)[k], h(1)[k], h(2)[k]);
+            b + 0.5 * f * (c - a + f * (2.0 * a - 5.0 * b + 4.0 * c - d + f * (3.0 * (b - c) + d - a)))
+        })
+    };
+    let bubble = |n: usize, i: usize| -> P {
+        let [back, wide, high] = hoop(n);
+        let (sin, cos) = (i as f32 / ROUND as f32 * std::f32::consts::PI).sin_cos();
+        [wide.max(0.02) * cos, AXIS + 0.22 + (high - 0.22) * sin.max(0.0).powf(0.9), NOSE - back]
+    };
+    let View::Swatch([u0, v0, u1, v1]) = GOLD else { unreachable!() };
+    for n in 0..LONG {
+        let u = |n: usize| u0 + (u1 - u0) * n as f32 / LONG as f32;
+        for i in 0..ROUND {
+            // The paint goes from the crown down to the sill.
+            let v = |i: usize| v0 + (v1 - v0) * ((i as f32 / ROUND as f32 - 0.5).abs() * 2.0);
+            let (f, b) = ([bubble(n, i), bubble(n, i + 1)], [bubble(n + 1, i), bubble(n + 1, i + 1)]);
+            if i < ROUND / 2 {
+                s.quad(View::Swatch([u(n), v(i + 1), u(n + 1), v(i)]), [f[1], f[0], b[0], b[1]], 0xFFFFFF, Part::Body);
+            } else {
+                s.quad(View::Swatch([u(n + 1), v(i), u(n), v(i + 1)]), [b[0], b[1], f[1], f[0]], 0xFFFFFF, Part::Body);
+            }
         }
     }
     s.0
@@ -324,9 +392,12 @@ impl Sheet {
 
     /// A thin door hanging along the body, seen from both sides.
     fn door(&mut self, x: f32, z: [f32; 2], y: [f32; 2], out: f32) {
-        let q = [[x, y[1], z[1]], [x + out, y[0], z[1] - 0.12], [x + out, y[0], z[0] + 0.12], [x, y[1], z[0]]];
-        self.quad(METAL, q, 0xC4CAD1, Part::Gear);
-        self.quad(METAL, [q[3], q[2], q[1], q[0]], 0xF2F4F6, Part::Gear);
+        for side in [1.0f32, -1.0] {
+            // Its two faces, a little apart.
+            let x = x + side * 0.015;
+            let q = [[x, y[1], z[1]], [x + out, y[0], z[1] - 0.12], [x + out, y[0], z[0] + 0.12], [x, y[1], z[0]]];
+            self.quad(METAL, if side > 0.0 { q } else { [q[3], q[2], q[1], q[0]] }, 0xDCE1E6, Part::Gear);
+        }
     }
 }
 
@@ -515,7 +586,7 @@ mod tests {
         jet.extend(gear(0.7, 1.0));
         println!("{} quads with the gear down", jet.len());
         jet.extend(flames(1.0, true, 3.0));
-        assert!(jet.len() < 800, "{}", jet.len());
+        assert!(jet.len() < 1100, "{}", jet.len());
         for q in &jet {
             assert!(q.corners.iter().flatten().all(|v| v.is_finite()));
             assert!(q.uv.iter().all(|v| (0.0..=16.0).contains(v)), "{q:?}");

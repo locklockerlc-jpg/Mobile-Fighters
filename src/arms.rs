@@ -105,6 +105,54 @@ pub fn steer(go: [f64; 3], to: [f64; 3], most: f64) -> [f64; 3] {
     unit(turned).map_or(go, |(v, _)| v.map(|v| v * long))
 }
 
+/// How a missile goes at `age`: it drops clear of the bay, then its motor takes it up to speed.
+pub fn thrust(go: [f64; 3], age: u32) -> [f64; 3] {
+    let Some((way, speed)) = unit(go) else { return go };
+    way.map(|v| v * if age < 40 { (speed + 0.35).max(4.5) } else { speed })
+}
+
+/// How fast a missile leaves a jet that goes at `speed`.
+pub fn leaves(speed: f64) -> f64 {
+    speed + 1.6
+}
+
+/// The pilot's own missile as their phone flies it, from the press on: the server's comes a moment
+/// later and is not shown to them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Dart {
+    pub id: u32,
+    pub at: [f64; 3],
+    /// Where it goes in the tick to come.
+    pub go: [f64; 3],
+    pub age: u32,
+    mark: Option<[f64; 3]>,
+}
+
+impl Dart {
+    pub fn new(id: u32, at: [f64; 3], go: [f64; 3], mark: Option<[f64; 3]>) -> Self {
+        Self { id, at, go, age: 0, mark }
+    }
+
+    /// A tick on, with what the seeker is on where it is now. False when it has got there or is
+    /// spent.
+    pub fn fly(&mut self, mark: Option<[f64; 3]>) -> bool {
+        if let (Some(m), Some(new)) = (&mut self.mark, mark)
+            && (0..3).all(|i| (m[i] - new[i]).abs() < 24.0)
+        {
+            // Not what it was turned to since.
+            *m = new;
+        }
+        let there = self.mark.is_some_and(|m| passes(self.at, self.go, m).1 < NEAR);
+        self.at = std::array::from_fn(|i| self.at[i] + self.go[i]);
+        self.age += 1;
+        self.go = thrust(self.go, self.age);
+        if let Some(m) = self.mark.filter(|_| self.age > 2) {
+            self.go = steer(self.go, std::array::from_fn(|i| m[i] - self.at[i]), TURNS);
+        }
+        !there && self.age < BURNS
+    }
+}
+
 /// The nearest point to `p` on the way from `a` by `go`, and how near.
 pub fn passes(a: [f64; 3], go: [f64; 3], p: [f64; 3]) -> ([f64; 3], f64) {
     let long: f64 = go.iter().map(|v| v * v).sum();
@@ -155,6 +203,28 @@ mod tests {
             });
             assert!(hit, "{start:?} missed: {at:?} {target:?}");
         }
+    }
+
+    #[test]
+    fn the_pilots_own_missile_leaves_at_once_and_goes_where_the_seeker_says() {
+        // Ahead of a jet at full speed from its first tick on.
+        let mut d = Dart::new(1, [0.0; 3], [0.0, 0.0, leaves(33.5)], None);
+        for tick in 1..BURNS {
+            assert!(d.fly(Some([500.0, 0.0, 0.0])), "it goes straight on without a lock");
+            assert!(d.at[2] > 33.5 * f64::from(tick) && d.at[0] == 0.0);
+        }
+        assert!(!d.fly(None), "it burns out");
+        // After something that crosses, and not after what the seeker is turned to next.
+        let mut mark = [60.0, 10.0, 160.0];
+        let mut d = Dart::new(2, [0.0; 3], [0.0, 0.0, leaves(3.0)], Some(mark));
+        let mut ticks = 0;
+        while d.fly(Some(if ticks < 12 { mark } else { [-500.0, 0.0, 0.0] })) {
+            if ticks < 12 {
+                mark[0] += 1.0;
+            }
+            ticks += 1;
+        }
+        assert!(ticks < 60 && (0..3).all(|i| (d.at[i] - mark[i]).abs() < 12.0), "{ticks} {:?} {mark:?}", d.at);
     }
 
     #[test]

@@ -45,9 +45,43 @@ impl Turn {
     pub fn pull(self, pitch: f32, roll: f32) -> Self {
         self.then(Self::about(0, pitch.into())).then(Self::about(2, roll.into()))
     }
+    /// Turned right about its own upright.
+    pub fn aside(self, right: f32) -> Self {
+        self.then(Self::about(1, -f64::from(right)))
+    }
     /// Turned right about the world's upright.
     pub fn head(self, yaw: f32) -> Self {
         Self::about(1, -f64::from(yaw)).then(self)
+    }
+    /// By `degrees` about `axis`, a unit vector.
+    pub fn round(axis: P, degrees: f64) -> Self {
+        let (s, c) = (degrees.to_radians() / 2.0).sin_cos();
+        Self([axis[0] * s, axis[1] * s, axis[2] * s, c]).unit()
+    }
+    /// This one, turned as a whole by `b` in the world.
+    pub fn within(self, b: Self) -> Self {
+        b.then(self)
+    }
+    /// The turn that takes this one to `b` the short way, as this one sees it: its axis, as long
+    /// as it has degrees. Down, left and left wing up are positive.
+    pub fn to(self, b: Self) -> P {
+        let [x, y, z, w] = self.0;
+        let [x, y, z, w] = Self([-x, -y, -z, w]).then(b).0;
+        let sign = if w < 0.0 { -1.0 } else { 1.0 };
+        let (s, w) = ((x * x + y * y + z * z).sqrt(), w * sign);
+        let by = if s < 1.0e-9 { 0.0 } else { sign * 2.0 * s.atan2(w).to_degrees() / s };
+        [x * by, y * by, z * by]
+    }
+    /// This one, turned by such a turn.
+    pub fn by(self, v: P) -> Self {
+        let long = v.iter().map(|v| v * v).sum::<f64>().sqrt();
+        if long < 1.0e-9 { self } else { self.then(Self::round(v.map(|v| v / long), long)) }
+    }
+    pub fn ahead(&self) -> P {
+        self.apply([0.0, 0.0, 1.0])
+    }
+    pub fn up(&self) -> P {
+        self.apply([0.0, 1.0, 0.0])
     }
     pub fn apply(&self, v: P) -> P {
         let [x, y, z, w] = self.0;
@@ -112,6 +146,25 @@ mod tests {
         assert!(Turn::new(0.0, 30.0, 0.0).apply([0.0, 0.0, 1.0])[1] < -0.49);
         assert!(Turn::new(0.0, 0.0, 30.0).apply([1.0, 0.0, 0.0])[1] > 0.49);
         assert_eq!(Turn::default().head(30.0).angles(0.0)[0].round(), 30.0);
+    }
+
+    #[test]
+    fn to_and_by_undo_each_other() {
+        let all: Vec<_> = (0..40).map(|i| Turn::new(i as f32 * 37.0, i as f32 * 53.0 % 180.0 - 90.0, i as f32 * 71.0)).collect();
+        for a in &all {
+            for b in &all {
+                let v = a.to(*b);
+                let long = v.iter().map(|v| v * v).sum::<f64>().sqrt();
+                assert!(apart(a.by(v), *b) < 1.0e-4 && long <= 180.01, "{v:?}");
+                assert!((long - f64::from(a.off(*b))).abs() < 0.1, "{long} {}", a.off(*b));
+            }
+        }
+        let level = Turn::default();
+        assert!(level.to(Turn::new(0.0, 20.0, 0.0))[0] > 19.9, "down");
+        assert!(level.to(Turn::new(20.0, 0.0, 0.0))[1] < -19.9, "right");
+        assert!(level.to(Turn::new(0.0, 0.0, 20.0))[2] > 19.9, "left wing up");
+        let turned = Turn::new(0.0, 40.0, 0.0).within(Turn::round([0.0, 1.0, 0.0], -30.0));
+        assert!(apart(turned, Turn::new(30.0, 40.0, 0.0)) < 1.0e-4);
     }
 
     #[test]

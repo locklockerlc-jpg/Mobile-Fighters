@@ -29,6 +29,8 @@ pub enum Icon {
     Swap,
     /// The trail's colour, 0 for none.
     Smoke(u8),
+    /// Whether the finger flies the jet itself, or shows it where to go.
+    Hands(bool),
     Bag,
     Close,
     /// A key of the player's own that does nothing of the jet's.
@@ -171,18 +173,60 @@ pub fn icon(out: &mut Vec<Shape>, icon: Icon, at: [f32; 2], half: f32, fade: f32
             p.quad([[-0.68, 0.34], [-0.68, 0.58], [0.68, 0.58], [0.68, 0.34]], RED);
         }
         Icon::View(view) => {
-            let far = view % 2 == 1;
-            let steady = view >= 2;
-            // The frame of a viewfinder, with the jet near or far in it.
+            // The frame of a viewfinder, and the jet in it as that camera has it.
             for [x, y] in [[1.0, 1.0], [-1.0, 1.0], [1.0, -1.0], [-1.0, -1.0f32]] {
-                p.line([x * 0.82, y * 0.64], [x * 0.46, y * 0.64], 0.11, LINE);
-                p.line([x * 0.82, y * 0.69], [x * 0.82, y * 0.34], 0.11, LINE);
+                p.line([x * 0.86, y * 0.68], [x * 0.52, y * 0.68], 0.10, LINE);
+                p.line([x * 0.86, y * 0.73], [x * 0.86, y * 0.40], 0.10, LINE);
             }
-            if steady {
-                // The land stays level and the jet does the turning.
-                p.line([-0.62, 0.18], [0.62, 0.18], 0.07, GREEN);
+            match view {
+                1 => p.jet([0.0, 0.0], 0.27, 0.0, LINE),
+                2 => {
+                    // The land stays level and the jet does the turning.
+                    p.line([-0.62, 0.18], [0.62, 0.18], 0.07, GREEN);
+                    p.jet([0.0, 0.0], 0.50, 0.11, AMBER);
+                }
+                3 => {
+                    // From beside it, nose to the left.
+                    p.quad([[-0.70, 0.12], [-0.34, 0.24], [0.58, 0.20], [0.58, 0.04]], LINE);
+                    p.quad([[-0.70, 0.12], [0.58, 0.04], [-0.10, -0.06], [-0.34, 0.0]], LINE);
+                    p.quad([[-0.40, 0.02], [-0.08, -0.05], [-0.16, -0.17], [-0.28, -0.15]], AMBER);
+                    p.quad([[0.22, 0.02], [0.56, 0.04], [0.64, -0.40], [0.48, -0.40]], LINE);
+                    p.quad([[-0.06, 0.16], [0.40, 0.16], [0.44, 0.27], [0.22, 0.27]], DIM);
+                }
+                4 => {
+                    // Coming on, wings and fins spread.
+                    for m in [1.0f32, -1.0] {
+                        p.quad([[0.10 * m, 0.0], [0.10 * m, 0.13], [0.72 * m, 0.17], [0.72 * m, 0.12]], LINE);
+                        p.quad([[0.13 * m, 0.0], [0.24 * m, 0.02], [0.46 * m, -0.42], [0.38 * m, -0.42]], LINE);
+                    }
+                    p.disc([0.0, 0.05], 0.19, LINE);
+                    p.disc([0.0, -0.08], 0.10, AMBER);
+                }
+                5 => {
+                    // Gone by where someone stands.
+                    p.jet([0.30, -0.22], 0.36, 0.17, LINE);
+                    for (x, y) in [(-0.10, -0.38), (-0.24, -0.10), (-0.02, 0.10)] {
+                        p.line([x, y], [x - 0.36, y + 0.20], 0.06, DIM);
+                    }
+                    p.disc([-0.42, 0.24], 0.10, GREEN);
+                    p.quad([[-0.54, 0.36], [-0.54, 0.62], [-0.30, 0.62], [-0.30, 0.36]], GREEN);
+                }
+                _ => p.jet([0.0, 0.0], 0.52, 0.0, LINE),
             }
-            p.jet([0.0, 0.0], if far { 0.27 } else { 0.50 }, if steady { 0.11 } else { 0.0 }, if steady { AMBER } else { LINE });
+        }
+        Icon::Hands(stunt) => {
+            if stunt {
+                // Round and round.
+                p.arc([0.0, 0.0], 0.74, 0.12, [0.10, 0.86], AMBER);
+                p.tri([0.72, 0.30], [0.36, 0.44], [0.70, 0.74], AMBER);
+                p.jet([0.0, 0.02], 0.42, 0.10, LINE);
+            } else {
+                // After the mark.
+                p.jet([-0.40, 0.34], 0.44, 0.10, LINE);
+                p.arc([-0.40, -0.40], 0.62, 0.10, [0.80, 0.98], GREEN);
+                p.ring([0.44, -0.42], 0.26, 0.09, GREEN);
+                p.disc([0.44, -0.42], 0.09, LINE);
+            }
         }
         Icon::Menu => p.jet([0.0, 0.0], 0.82, 0.0, LINE),
         Icon::Chat => {
@@ -364,6 +408,96 @@ pub fn nose(out: &mut Vec<Shape>, at: [f32; 2], half: f32) {
     p.line([-1.0, 0.0], [-0.45, 0.0], 0.10, GREEN);
     p.line([0.45, 0.0], [1.0, 0.0], 0.10, GREEN);
     p.line([0.0, -0.9], [0.0, -0.45], 0.10, GREEN);
+}
+
+/// Where the pilot looks, and the jet comes round to.
+pub fn aim(out: &mut Vec<Shape>, at: [f32; 2], half: f32) {
+    let mut p = Pen { out, at, half, fade: 0.8 };
+    p.disc([0.0, 0.0], 0.16, LINE);
+    for [x, y] in [[1.0, 1.0], [-1.0, 1.0], [1.0, -1.0], [-1.0, -1.0f32]] {
+        p.line([x * 0.9, y * 0.9], [x * 0.9, y * 0.45], 0.10, LINE);
+        p.line([x * 0.9, y * 0.9], [x * 0.45, y * 0.9], 0.10, LINE);
+    }
+}
+
+/// Something written on the glass.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Word {
+    pub text: String,
+    pub at: [f32; 2],
+    pub size: f32,
+    pub color: u32,
+    /// How much of its width is left of its place: 0.5 has it in the middle.
+    pub left: f32,
+}
+
+impl Word {
+    pub fn new(text: impl Into<String>, at: [f32; 2], size: f32, color: u32, left: f32) -> Self {
+        Self { text: text.into(), at, size, color, left }
+    }
+}
+
+/// What the instruments show.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Reading {
+    /// In kilometres an hour, as a part of the mode's best, and in speeds of sound.
+    pub speed: f32,
+    pub part: f32,
+    pub mach: f32,
+    pub height: f32,
+    pub thrust: f32,
+    pub burner: bool,
+    /// What is left of it, 0 to 1.
+    pub hull: f32,
+}
+
+/// The instruments on a screen of `size`: the speed left of where the pilot looks and the height
+/// right of it, clear of the jet, and the thrust at the bottom.
+pub fn dials(out: &mut Vec<Shape>, words: &mut Vec<Word>, [w, h]: [f32; 2], r: &Reading) {
+    let k = (h / 300.0).clamp(0.75, 1.3);
+    let (off, y) = (h * 0.33, h * 0.44);
+    let hot = if r.burner { AMBER } else { GREEN };
+    let mut quad = |q: [f32; 4], color: u32| {
+        let [x, y, w, h] = q;
+        out.push(([[x, y], [x, y + h], [x + w, y + h], [x + w, y]], color));
+    };
+    const STEPS: usize = 14;
+    let (tall, step) = (46.0 * k, 46.0 * k / STEPS as f32);
+    for side in [-1.0f32, 1.0] {
+        let x = w / 2.0 + side * off;
+        let wide = 74.0 * k;
+        let from = if side < 0.0 { x - wide } else { x };
+        quad([from, y - tall / 2.0, wide, tall], 0x4A08_120E);
+        let (part, color) = if side < 0.0 {
+            (r.part, hot)
+        } else {
+            (r.hull, match r.hull {
+                h if h > 0.5 => GREEN,
+                h if h > 0.25 => AMBER,
+                _ => RED,
+            })
+        };
+        let lit = (part.clamp(0.0, 1.0) * STEPS as f32).round() as usize;
+        for i in 0..STEPS {
+            let from = if side < 0.0 { x - 4.0 * k } else { x };
+            quad([from, y + tall / 2.0 - (i + 1) as f32 * step + 0.4, 4.0 * k, step - 0.8], if i < lit { color } else { 0x6048_5A50 });
+        }
+        let (at, left) = (x + side * 8.0 * k, if side < 0.0 { 1.0 } else { 0.0 });
+        let (name, number) = if side < 0.0 { ("KM/H", r.speed) } else { ("HEIGHT", r.height) };
+        words.push(Word::new(name, [at, y - 21.0 * k], 0.8 * k, DIM, left));
+        words.push(Word::new(format!("{number:.0}"), [at, y - 11.0 * k], 2.1 * k, if side < 0.0 { hot } else { LINE }, left));
+        let (more, color) = match side < 0.0 {
+            true => (format!("MACH {:.1}", r.mach), if r.mach >= 1.0 { AMBER } else { DIM }),
+            false => (format!("HULL {:.0}%", r.hull * 100.0), if r.hull < 0.995 { color } else { DIM }),
+        };
+        words.push(Word::new(more, [at, y + 10.0 * k], 0.95 * k, color, left));
+    }
+    // The thrust.
+    let (wide, x, y) = (96.0 * k, w / 2.0, h - 14.0 * k);
+    quad([x - wide / 2.0 - 1.0, y - 1.0, wide + 2.0, 3.0 * k + 2.0], 0x8008_120E);
+    quad([x - wide / 2.0, y, wide * r.thrust.clamp(0.0, 1.0), 3.0 * k], hot);
+    let text = if r.burner { "AFTERBURNER".to_owned() } else { format!("THRUST {:.0}%", r.thrust * 100.0) };
+    words.push(Word::new(text, [x, y - 9.0 * k], 0.8 * k, if r.burner { AMBER } else { DIM }, 0.5));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -699,6 +833,8 @@ fn meaning(token: &str) -> (Icon, Key) {
 pub enum Pick {
     View(usize),
     Mode(u8),
+    /// The finger flies the jet itself.
+    Stunt(bool),
     Smoke(u8),
     Bag,
     Close,
@@ -722,25 +858,27 @@ impl Tile {
 /// The menu's rows, their headings' places, and its frame.
 pub struct Menu {
     pub frame: [f32; 4],
-    pub heads: [(&'static str, [f32; 2]); 3],
+    pub heads: [(&'static str, [f32; 2]); 4],
     pub tiles: Vec<Tile>,
 }
 
 /// Laid out for thumbs: as big as the screen allows.
 pub fn menu([w, h]: [f32; 2], views: &[&'static str], modes: &[&'static str]) -> Menu {
     let gap = 5.0;
-    let wide = (w - 24.0).min(360.0);
-    // A title, three rows with their headings, and a last row.
-    let tall = ((h - 12.0 - 20.0 - 4.0 * gap - 3.0 * 10.0) / 4.0).clamp(26.0, 48.0);
-    let full = 20.0 + 3.0 * (10.0 + tall + gap) + tall * 0.72 + gap;
+    let wide = (w - 24.0).min(400.0);
+    // A title, four rows with their headings, and a last row.
+    let tall = ((h - 8.0 - 18.0 - 5.0 * gap - 4.0 * 10.0) / 4.72).clamp(24.0, 46.0);
+    let full = 18.0 + 4.0 * (10.0 + tall + gap) + tall * 0.72 + gap;
     let (left, top) = ((w - wide) / 2.0, ((h - full) / 2.0).max(2.0));
     let inner = wide - 2.0 * gap;
     let mut tiles = Vec::new();
-    let mut y = top + 20.0;
-    let mut heads = [("CAMERA", [0.0; 2]), ("SPEED", [0.0; 2]), ("AIR SHOW SMOKE", [0.0; 2])];
-    let rows: [Vec<(Icon, Pick, &'static str)>; 3] = [
-        views.iter().enumerate().map(|(i, n)| (Icon::View(i as u8), Pick::View(i), *n)).collect(),
+    let mut y = top + 18.0;
+    let mut heads = [("SPEED", [0.0; 2]), ("CONTROLS", [0.0; 2]), ("CAMERA", [0.0; 2]), ("AIR SHOW SMOKE", [0.0; 2])];
+    let hands = [(false, "EASY: IT FLIES WHERE YOU POINT"), (true, "STUNT: ROLL AND LOOP BY HAND")];
+    let rows: [Vec<(Icon, Pick, &'static str)>; 4] = [
         modes.iter().enumerate().map(|(i, n)| (Icon::Speed(i as u8), Pick::Mode(i as u8), *n)).collect(),
+        hands.iter().map(|(stunt, n)| (Icon::Hands(*stunt), Pick::Stunt(*stunt), *n)).collect(),
+        views.iter().enumerate().map(|(i, n)| (Icon::View(i as u8), Pick::View(i), *n)).collect(),
         SMOKES.iter().enumerate().map(|(i, n)| (Icon::Smoke(i as u8), Pick::Smoke(i as u8), n.0)).collect(),
     ];
     for (head, row) in heads.iter_mut().zip(rows) {
@@ -844,8 +982,8 @@ mod tests {
     #[test]
     fn the_menu_fits_every_phone_and_each_tile_is_a_thumb_wide() {
         for size in [[427.0, 240.0], [640.0, 288.0], PHONE, [960.0, 443.0], [320.0, 240.0f32]] {
-            let m = menu(size, &["A"; 4], &["B"; 4]);
-            assert_eq!(m.tiles.len(), 15);
+            let m = menu(size, &["A"; 6], &["B"; 4]);
+            assert_eq!(m.tiles.len(), 19);
             for (i, t) in m.tiles.iter().enumerate() {
                 let [x, y, w, h] = t.rect;
                 assert!(x >= 0.0 && y >= 0.0 && x + w <= size[0] && y + h <= size[1] + 0.5, "{size:?} {t:?}");
@@ -883,12 +1021,12 @@ mod tests {
         target(&mut out, [470.0, 120.0], 9.0, 1.0, 0.0);
         target(&mut out, [330.0, 150.0], 9.0, 0.6, 0.0);
         nose(&mut out, [400.0, 160.0], 8.0);
-        for (i, r) in strip(PHONE[0], PHONE[1], 4).into_iter().enumerate() {
+        for (i, r) in strip(PHONE[0], PHONE[1], 6).into_iter().enumerate() {
             plate(&mut out, r, if i == 1 { 0xD01F_4030 } else { 0xA010_1A16 }, if i == 1 { GREEN } else { 0xFF4A_5A52 });
             icon(&mut out, Icon::View(i as u8), [r[0] + r[2] / 2.0, r[1] + r[3] / 2.0], r[3] * 0.42, 1.0);
         }
         page("flight", &out, &words);
-        let m = menu(PHONE, &["CHASE", "FAR", "STEADY CHASE", "STEADY FAR"], &["SLOW", "FAST", "REALISTIC", "REAL + RADAR"]);
+        let m = menu(PHONE, &["CHASE", "FAR", "STEADY", "WING", "FRONT", "FLY-BY"], &["SLOW", "FAST", "REALISTIC", "REAL + RADAR"]);
         let (mut out, mut words) = (Vec::new(), Vec::new());
         plate(&mut out, m.frame, 0xE00C_1512, GREEN);
         for (t, at) in m.heads {
@@ -896,7 +1034,7 @@ mod tests {
         }
         for t in &m.tiles {
             let [x, y, w, h] = t.rect;
-            let on = matches!(t.pick, Pick::View(2) | Pick::Mode(1) | Pick::Smoke(2));
+            let on = matches!(t.pick, Pick::View(3) | Pick::Mode(2) | Pick::Smoke(2) | Pick::Stunt(false));
             plate(&mut out, t.rect, if on { 0xD01F_4030 } else { 0xC016_211C }, if on { GREEN } else { 0xFF4A_5A52 });
             icon(&mut out, t.icon, [x + w / 2.0, y + h * 0.38], h * 0.30, 1.0);
             words.push((t.name.into(), [x + w / 2.0, y + h - 9.0], 0.65, LINE));

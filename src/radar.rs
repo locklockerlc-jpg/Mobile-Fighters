@@ -32,10 +32,11 @@ pub struct Guide {
 }
 
 impl Guide {
-    /// One tick: from height `y`, moving `along` over the ground and asked to climb `up`, how much
-    /// to climb. `needs` are heights to clear, each with its distance ahead.
-    pub fn climb(&mut self, y: f64, along: f64, up: f64, needs: impl Iterator<Item = (f64, f64)>) -> f64 {
-        let mut wish = self.wish.unwrap_or(y) + up;
+    /// For `ticks` of a tick: from height `y`, moving `along` over the ground and asked to climb
+    /// `up`, how much to climb, all a tick. `needs` are heights to clear, each with its distance
+    /// ahead.
+    pub fn climb(&mut self, y: f64, along: f64, up: f64, needs: impl Iterator<Item = (f64, f64)>, ticks: f32) -> f64 {
+        let mut wish = self.wish.unwrap_or(y) + up * f64::from(ticks);
         if up > 0.0 {
             // Pulling up starts from where the jet is, not from under the hill it is over.
             wish = wish.max(y + up);
@@ -162,7 +163,7 @@ mod tests {
         let (mut g, mut path, mut least) = (Guide::default(), Vec::new(), f64::INFINITY);
         for _ in 0..200 {
             let needs = (0..(LOOK / 16.0) as i32).map(|i| f64::from(i) * 16.0).map(|d| (d, land(x + d) + CLEAR_TOLD));
-            y += g.climb(y, along, dive, needs);
+            y += g.climb(y, along, dive, needs, 1.0);
             x += along;
             least = least.min(y - land(x));
             path.push(y);
@@ -203,9 +204,9 @@ mod tests {
     #[test]
     fn with_nothing_known_it_flies_as_asked_and_pulls_up_from_where_it_is() {
         let mut g = Guide::default();
-        assert_eq!(g.climb(200.0, 33.0, 0.0, std::iter::empty()), 0.0);
-        assert_eq!(g.climb(200.0, 33.0, -3.0, std::iter::empty()), -3.0);
+        assert_eq!(g.climb(200.0, 33.0, 0.0, std::iter::empty(), 1.0), 0.0);
+        assert_eq!(g.climb(200.0, 33.0, -3.0, std::iter::empty(), 1.0), -3.0);
         let mut g = Guide { wish: Some(80.0) };
-        assert_eq!(g.climb(260.0, 33.0, 5.0, std::iter::empty()), 5.0);
+        assert_eq!(g.climb(260.0, 33.0, 5.0, std::iter::empty(), 1.0), 5.0);
     }
 }
