@@ -22,7 +22,6 @@
 ![PC: Sunrise](https://img.shields.io/badge/pc-Sunrise-e8743b?style=for-the-badge)
 [![Tests](https://img.shields.io/github/actions/workflow/status/locklockerlc-jpg/Mobile-Fighters/check.yml?branch=main&style=for-the-badge&label=tests)](https://github.com/locklockerlc-jpg/Mobile-Fighters/actions/workflows/check.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-44546a?style=for-the-badge)](LICENSE)
-[![Made with Claude Opus 5.6](https://img.shields.io/badge/made_with-Claude_Opus_5.6-d97757?style=for-the-badge&logo=claude&logoColor=white)](#-made-with-claude-opus-56)
 
 [**📱 Phone steps**](#-install-on-your-phone) · [**💻 PC steps**](#-install-on-a-pc) · [**First flight**](#-your-first-flight) · [**Controls**](#-controls) · [**Questions**](#-questions) · [**What's new**](CHANGELOG.md)
 
