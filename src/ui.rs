@@ -31,6 +31,7 @@ pub enum Icon {
     Smoke(u8),
     /// Whether the finger flies the jet itself, or shows it where to go.
     Hands(bool),
+    Look,
     Bag,
     Close,
     /// A key of the player's own that does nothing of the jet's.
@@ -51,6 +52,7 @@ impl Icon {
             Self::Eject => "EJECT",
             Self::View(_) => "VIEW",
             Self::Menu => "JET",
+            Self::Look => "LOOK AROUND",
             Self::Bag => "BAG",
             Self::Close => "CLOSE",
             _ => "",
@@ -227,6 +229,13 @@ pub fn icon(out: &mut Vec<Shape>, icon: Icon, at: [f32; 2], half: f32, fade: f32
                 p.ring([0.44, -0.42], 0.26, 0.09, GREEN);
                 p.disc([0.44, -0.42], 0.09, LINE);
             }
+        }
+        Icon::Look => {
+            // An eye.
+            p.arc([0.0, 0.55], 1.0, 0.12, [0.093, 0.407], LINE);
+            p.arc([0.0, -0.55], 1.0, 0.12, [0.593, 0.907], LINE);
+            p.disc([0.0, 0.0], 0.27, GREEN);
+            p.disc([0.0, 0.0], 0.11, 0xFF10_1A16);
         }
         Icon::Menu => p.jet([0.0, 0.0], 0.82, 0.0, LINE),
         Icon::Chat => {
@@ -456,6 +465,71 @@ pub fn free_row(buttons: &[Button], x: f32, [wide, tall]: [f32; 2], rows: [f32; 
     rows.into_iter().find(|y| free(*y)).unwrap_or(rows[0])
 }
 
+/// One of a PC's keys on the bar: its place, and what is drawn in it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cell {
+    pub rect: [f32; 4],
+    /// The middle of its icon and half its size, and the plate of the key's name.
+    pub icon: ([f32; 2], f32),
+    pub cap: [f32; 4],
+    /// How much larger than drawn for a small window everything is.
+    pub k: f32,
+}
+
+/// The keys of a PC along the bottom of the screen, where the hotbar was: so many in each group.
+pub fn bar([w, h]: [f32; 2], groups: &[usize]) -> Vec<Cell> {
+    const TILE: [f32; 2] = [23.0, 28.0];
+    const GAPS: [f32; 2] = [2.0, 7.0];
+    let n: usize = groups.iter().sum();
+    let long = n as f32 * (TILE[0] + GAPS[0]) + groups.len().saturating_sub(1) as f32 * (GAPS[1] - GAPS[0]) - GAPS[0];
+    let k = (h / 270.0).clamp(0.8, 1.35).min((w - 8.0) / long.max(1.0));
+    let mut x = (w - long * k) / 2.0;
+    let y = h - (TILE[1] + 3.0) * k;
+    let mut out = Vec::with_capacity(n);
+    for group in groups {
+        for _ in 0..*group {
+            let rect = [x, y, TILE[0] * k, TILE[1] * k];
+            let cap = [x + 1.5 * k, y + (TILE[1] - 9.5) * k, rect[2] - 3.0 * k, 8.0 * k];
+            out.push(Cell { rect, icon: ([x + rect[2] / 2.0, y + 9.6 * k], 7.4 * k), cap, k });
+            x += (TILE[0] + GAPS[0]) * k;
+        }
+        x += (GAPS[1] - GAPS[0]) * k;
+    }
+    out
+}
+
+/// The plate of a key on the bar with its icon, lit while the key is held.
+pub fn cell(out: &mut Vec<Shape>, c: &Cell, what: Icon, held: bool, ready: bool) {
+    let edge = match what {
+        _ if !ready => 0xFF6E_857A,
+        Icon::Eject => RED,
+        _ => GREEN,
+    };
+    plate(out, c.rect, if held { edge & 0xFF_FFFF | 0x9000_0000 } else { 0xA010_1A16 }, if held { edge } else { edge & 0xFF_FFFF | 0x7000_0000 });
+    icon(out, what, c.icon.0, c.icon.1, if ready { 1.0 } else { 0.4 });
+    let [x, y, w, h] = c.cap;
+    for (y, h, color) in [(y, h, 0xFF0A_110E), (y, h - 0.8 * c.k, 0xFF2A_3F36)] {
+        out.push(([[x, y], [x, y + h], [x + w, y + h], [x + w, y]], color));
+    }
+}
+
+/// A mouse in the box `rect`, with the button lit that is meant: 0 left, 1 right, 2 the wheel.
+pub fn mouse(out: &mut Vec<Shape>, rect: [f32; 4], button: u8) {
+    const DARK: u32 = 0xFF10_1A16;
+    let [x, y, w, h] = rect;
+    let mut p = Pen { out, at: [x + w / 2.0, y + h / 2.0], half: h / 2.0, fade: 1.0 };
+    let mut quad = |x: f32, y: f32, w: f32, h: f32, c| p.quad([[x, y], [x, y + h], [x + w, y + h], [x + w, y]], c);
+    // Its body, a light inside, and the button.
+    quad(-0.68, -0.90, 1.36, 1.80, DARK);
+    quad(-0.52, -0.02, 1.04, 0.76, 0xFFE9_FFF0);
+    for (i, x) in [(0, -0.52), (1, 0.08)] {
+        quad(x, -0.74, 0.44, 0.58, if button == i { AMBER } else { 0xFFE9_FFF0 });
+    }
+    if button == 2 {
+        quad(-0.16, -0.80, 0.32, 0.70, AMBER);
+    }
+}
+
 /// What the instruments show.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Reading {
@@ -471,8 +545,8 @@ pub struct Reading {
 }
 
 /// The instruments on a screen of `size`: the speed left of where the pilot looks and the height
-/// right of it, clear of the jet, and the thrust at the bottom.
-pub fn dials(out: &mut Vec<Shape>, words: &mut Vec<Word>, [w, h]: [f32; 2], r: &Reading) {
+/// right of it, clear of the jet, and the thrust at the bottom, which is at `foot`.
+pub fn dials(out: &mut Vec<Shape>, words: &mut Vec<Word>, [w, h]: [f32; 2], foot: f32, r: &Reading) {
     let k = (h / 300.0).clamp(0.75, 1.3);
     let (off, y) = (h * 0.33, h * 0.44);
     let hot = if r.burner { AMBER } else { GREEN };
@@ -512,7 +586,7 @@ pub fn dials(out: &mut Vec<Shape>, words: &mut Vec<Word>, [w, h]: [f32; 2], r: &
         words.push(Word::new(more, [at, y + 10.0 * k], 0.95 * k, color, left));
     }
     // The thrust.
-    let (wide, x, y) = (96.0 * k, w / 2.0, h - 14.0 * k);
+    let (wide, x, y) = (96.0 * k, w / 2.0, foot - 14.0 * k);
     quad([x - wide / 2.0 - 1.0, y - 1.0, wide + 2.0, 3.0 * k + 2.0], 0x8008_120E);
     quad([x - wide / 2.0, y, wide * r.thrust.clamp(0.0, 1.0), 3.0 * k], hot);
     let text = if r.burner { "AFTERBURNER".to_owned() } else { format!("THRUST {:.0}%", r.thrust * 100.0) };
@@ -1002,6 +1076,28 @@ mod tests {
         let (stick, buttons) = Layout::read(Some(text)).buttons(PHONE);
         assert!(stick.is_some());
         assert_eq!(buttons.iter().map(|b| b.icon).collect::<Vec<_>>(), [Icon::Cannon]);
+    }
+
+    #[test]
+    fn a_pcs_bar_fits_every_window_and_leaves_the_thrust_room() {
+        for size in [[320.0, 240.0], [427.0, 240.0], [480.0, 270.0], [640.0, 360.0], [960.0, 540.0], [860.0, 240.0], [1920.0, 1080.0]] {
+            let [w, h] = size;
+            let cells = bar(size, &[3, 5, 2]);
+            assert_eq!(cells.len(), 10);
+            let (first, last) = (cells[0].rect, cells[9].rect);
+            assert!(first[0] > 3.0 && (first[0] - (w - last[0] - last[2])).abs() < 0.1, "in the middle of {size:?}: {first:?} {last:?}");
+            for (i, c) in cells.iter().enumerate() {
+                let [x, y, wide, tall] = c.rect;
+                assert!(cells.get(i + 1).is_none_or(|n| n.rect[0] > x + wide) && y + tall < h);
+                let ([ix, iy], half) = c.icon;
+                assert!(ix - half >= x && ix + half <= x + wide && iy - half >= y && iy + half <= c.cap[1], "{c:?}");
+                assert!(c.cap[0] > x && c.cap[0] + c.cap[2] < x + wide && c.cap[1] + c.cap[3] < y + tall, "{c:?}");
+            }
+            let (mut out, mut words) = (Vec::new(), Vec::new());
+            dials(&mut out, &mut words, size, first[1] - 1.0, &Reading { thrust: 1.0, burner: true, ..Reading::default() });
+            assert!(out.iter().flat_map(|(q, _)| q).all(|p| p[1] < first[1]), "{size:?}");
+            assert!(words.iter().all(|t| t.at[1] + 8.0 * t.size < first[1]), "{size:?}");
+        }
     }
 
     #[test]

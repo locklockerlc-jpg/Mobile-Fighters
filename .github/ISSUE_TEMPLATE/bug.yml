@@ -16,22 +16,22 @@ body:
   - type: input
     id: phone
     attributes:
-      label: Your phone
-      placeholder: For example, Galaxy S26+
+      label: Your phone or PC
+      placeholder: For example, Galaxy S26+, or a PC with Windows 11
     validations:
       required: true
   - type: input
     id: mod
     attributes:
       label: Mobile Fighters version
-      description: It is in the file's name, and in Starling's list of mods.
-      placeholder: For example, 2.0.2
+      description: It is in the file's name, and in the launcher's list of mods.
+      placeholder: For example, 2.1.0
     validations:
       required: true
   - type: input
     id: starling
     attributes:
-      label: Starling version
+      label: Starling or Sunrise version
       placeholder: You can find it in the launcher
   - type: dropdown
     id: where

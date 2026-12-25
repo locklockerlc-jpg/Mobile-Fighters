@@ -25,9 +25,10 @@ cargo test                # flies the jet without the game: over 130 small tests
 |---|---|
 | `src/rules.rs` | How the jet flies: speeds, turning, stalls, crashes |
 | `src/aim.rs`, `src/feel.rs` | The two ways to steer: Easy and Stunt |
-| `src/pilot.rs` | The pilot's own jet, as their phone flies it at every frame |
+| `src/pilot.rs` | The pilot's own jet, as their phone or PC flies it at every frame |
 | `src/camera.rs` | The six cameras |
 | `src/ui.rs` | The jet buttons, the flight menu and the radar scope |
+| `src/desk.rs` | What is different on a PC: the mouse, the keys and their names |
 | `src/arms.rs` | Missiles and flares |
 | `src/show.rs`, `src/brush.rs`, `src/effects.rs` | Flames, trails, clouds and explosions |
 | `src/land.rs`, `src/radar.rs` | The land ahead of the loaded world, and the terrain radar |
@@ -39,7 +40,7 @@ cargo test                # flies the jet without the game: over 130 small tests
 ### Please keep to these
 
 - **Only your own work.** No code, models, pictures or sounds from SKY ACES, from other mods, or from Minecraft itself.
-- **Phones first.** Every button must work with a thumb, and nothing may make the game stutter.
+- **Phones first.** Every button must work with a thumb, and nothing may make the game stutter. On a PC every button needs a key.
 - **A test for every fix,** if it can be tested without the game.
 - **One thing at a time.** Small pull requests are easier to check.
 

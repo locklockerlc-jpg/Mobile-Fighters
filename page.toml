@@ -1,14 +1,14 @@
 categories = ["transportation", "equipment"]
 homepage = "https://github.com/locklockerlc-jpg/Mobile-Fighters"
 issues = "https://github.com/locklockerlc-jpg/Mobile-Fighters/issues"
-summary = "Fly an F-22 Raptor with your thumbs: 670 blocks a second, homing missiles, stunts and six cameras."
+summary = "Fly an F-22 Raptor on a phone or a PC: 670 blocks a second, homing missiles, stunts and six cameras."
 description = """
-**Climb into an F-22 Raptor and fly it with your thumbs.** Mobile Fighters is made for phones first: while you fly, the touch buttons turn into jet controls with their own icons.
+**Climb into an F-22 Raptor and fly it with your thumbs, or with mouse and keyboard.** On a phone the touch buttons turn into jet controls with their own icons while you fly. On a PC a bar at the bottom of the screen shows every key.
 
 ## In the air
 - **Very fast.** You start in Realistic, which reaches 670 blocks a second: a real Raptor's top speed. Slow and Fast are there for landings, stunts and fights near home.
-- **It moves with your finger.** Your own phone flies the jet, so nothing gets between your thumb and the turn.
-- **Two ways to steer.** In Easy you drag and the jet banks and flies where you point. In Stunt you roll and loop it by hand.
+- **It moves with your hand.** Your own phone or PC flies the jet, so nothing gets between your thumb or mouse and the turn.
+- **Two ways to steer.** In Easy the jet banks and flies where you point. In Stunt you roll and loop it by hand.
 - **Weapons.** A cannon, six homing missiles, and flares that draw missiles away. They refill by themselves.
 - **Six cameras.** Chase, Far, Steady, Wing, Front and Fly-by.
 - **Land to the horizon.** The jet outruns the loading of the world, so the same hills, seas and forests are drawn ahead of you until the real blocks are there. That land is only a picture, and never changes your world.
@@ -17,17 +17,18 @@ description = """
 
 ## Your first flight
 1. Take the jet from **Tools & Utilities** in creative, or craft it from three iron blocks, a redstone block, two blaze powder and an ender pearl.
-2. Use it on a long, flat place to park it, then tap the jet to climb in.
-3. Hold the stick up until the nose lifts. Keep holding it for the afterburner.
-4. Drag the screen to steer.
-5. To land, pull the stick down and come in flat and gently. The wheels come out by themselves.
+2. Use it on a long, flat place to park it, then tap or right-click the jet to climb in.
+3. Hold the stick up, or W on a PC, until the nose lifts. Keep holding it for the afterburner.
+4. Drag the screen or move the mouse to steer.
+5. To land, pull the stick down or hold S, and come in flat and gently. The wheels come out by themselves.
 
-The inventory button opens the flight menu: speed, controls, camera and smoke. The game remembers your choices, and they are also in **Options > Mods**.
+The inventory button or key opens the flight menu: speed, controls, camera and smoke. The game remembers your choices, and they are also in **Options > Mods**.
 
 Crashes and missiles break blocks, so keep away from builds you love.
 
 ## Good to know
-- **Playing with friends:** everyone needs the same version of the mod, and so does the server.
+- **Keys on a PC:** hold left click for the cannon, right click for a missile, Space for flares, Ctrl for the speed mode, F5 for the camera. Hold V to look around, and hold Shift to eject. You can change them all in the game's own key settings.
+- **Playing with friends:** everyone needs the same version of the mod, and so does the server. A phone and a PC can't join each other yet, because Starling and Sunrise still differ.
 - **If it stutters:** lower the render distance, and switch off "Draw land before it loads" in **Options > Mods**.
 - **Found a bug, or got an idea?** [Tell me on GitHub](https://github.com/locklockerlc-jpg/Mobile-Fighters/issues/new/choose).
 
@@ -49,6 +50,10 @@ caption = "Rolls and loops with red smoke"
 [[screenshots]]
 path = "page/controls.jpg"
 caption = "In the jet, the touch buttons turn into jet controls"
+
+[[screenshots]]
+path = "page/pc.jpg"
+caption = "On a PC: mouse and keyboard, with every key on the screen"
 
 [[screenshots]]
 path = "page/night.png"

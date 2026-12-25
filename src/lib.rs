@@ -8,6 +8,7 @@ mod arms;
 mod brush;
 mod camera;
 mod colors;
+mod desk;
 mod effects;
 mod feel;
 mod hitbox;
@@ -55,6 +56,11 @@ const SHOTS: [&str; 5] = [
     "minecraft:small_fireball",
     "minecraft:egg",
 ];
+
+/// Whether this is a phone, flown by touch. A PC has a mouse, and a key for everything.
+fn phone() -> bool {
+    cfg!(target_os = "android")
+}
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -576,6 +582,19 @@ struct ClientState {
     smoke: u8,
     /// The phone's buttons, read on boarding.
     layout: Option<ui::Layout>,
+    /// A PC's mouse and keys, and what they are called there.
+    desk: desk::Desk,
+    names: Option<desk::Names>,
+    /// How far the pilot looks round from where the jet goes, to the right and down, in degrees.
+    orbit: [f32; 2],
+    /// Up and down are the other way about.
+    inverts: bool,
+    /// Ticks the key that gets the pilot out has been held in the air.
+    leaving: u32,
+    /// The smoke to go back to when a key turns it on, what a key has just changed, and the ticks
+    /// that still shows.
+    colour: u8,
+    changed: (&'static str, u32),
     /// This mod has hidden the game's own HUD, and with it the phone's own pictures.
     hidden: bool,
     /// The player asked the flight menu for the bag: let it open.
@@ -808,6 +827,13 @@ impl Default for ClientState {
             there: HashMap::new(),
             palette: colors::Palette::default(),
             painted: None,
+            desk: desk::Desk::default(),
+            names: None,
+            orbit: [0.0; 2],
+            inverts: false,
+            leaving: 0,
+            colour: 1,
+            changed: ("", 0),
         }
     }
 }
@@ -898,8 +924,38 @@ impl ClientState {
         held && !self.spent
     }
 
+    /// Whether someone at a PC gets out by the key they hold: on the ground at once, and in the air
+    /// only when they hold it on. Many are used to have more speed from it.
+    fn leaves(&mut self, held: bool) -> bool {
+        let flies = self.riding.is_some() && self.own.is_some_and(|o| !o.pilot.grounded);
+        self.leaving = if held && flies { self.leaving + 1 } else { 0 };
+        held && (!flies || self.leaving > desk::LEAVES)
+    }
+
+    /// Whether the cannon is held.
+    fn fires(&self) -> bool {
+        if phone() { self.keys.jump } else { self.desk.holds }
+    }
+
+    /// Turns the smoke off, or on again as it was.
+    fn puff(&mut self) {
+        const SAID: [&str; ui::SMOKES.len()] = ["SMOKE OFF", "WHITE SMOKE", "RED SMOKE", "BLUE SMOKE", "YELLOW SMOKE"];
+        if self.smoke > 0 {
+            self.colour = self.smoke;
+        }
+        self.smoke = if self.smoke > 0 { 0 } else { self.colour.max(1) };
+        self.changed = (SAID.get(usize::from(self.smoke)).copied().unwrap_or(""), 40);
+    }
+
+    /// Changes between the two ways to steer.
+    fn swap_hands(&mut self) {
+        self.stunt = !self.stunt;
+        self.changed = (if self.stunt { "STUNT: ROLL AND LOOP BY HAND" } else { "EASY: IT FLIES WHERE YOU POINT" }, 50);
+    }
+
     /// One tick of what shows for a while only.
     fn fade(&mut self) {
+        self.changed.1 = self.changed.1.saturating_sub(1);
         self.announce = self.announce.saturating_sub(1);
         self.view_named = self.view_named.saturating_sub(1);
     }
@@ -935,8 +991,14 @@ impl ClientState {
 
     /// Takes the finger's drag up to now.
     fn finger(&mut self, look: [f32; 2]) -> [f32; 2] {
-        let by = self.drag(look);
+        let [right, down] = self.drag(look);
         self.held = self.held.map(|_| look);
+        if self.desk.looks {
+            let steep = desk::STEEP;
+            self.orbit = [rules::wrap(self.orbit[0] + right), (self.orbit[1] + down).clamp(-steep, steep)];
+            return [0.0; 2];
+        }
+        let by = [right, if self.inverts { -down } else { down }];
         self.dragged = std::array::from_fn(|i| self.dragged[i] + by[i]);
         by
     }
@@ -960,7 +1022,13 @@ impl ClientState {
         }
         let Some(own) = &mut self.own else { return };
         let [side, push] = rules::shape(self.vector);
+        let drag = if phone() || self.stunt { drag } else { drag.map(|d| d * desk::MOUSE) };
         let hands = pilot::Hands { drag, side, push, mode: self.mode, stunt: self.stunt };
+        if !self.desk.looks {
+            // Let go of, the view comes back behind the jet.
+            let back = feel::part(ticks, 1.6);
+            self.orbit = self.orbit.map(|v| if v.abs() < 0.05 { 0.0 } else { v - v * back });
+        }
         // Until a busy server has heard of its end, it says nothing that it still flies there.
         if own.pilot.lost.is_some() && !own.told_end.is_some_and(|n| own.told.heard.wrapping_sub(n) as i32 >= 0) {
             own.pilot.lost = Some(0.0);
@@ -972,6 +1040,7 @@ impl ClientState {
         if own.pilot.grounded {
             *spin = (*spin - own.pilot.speed() as f32 / 0.38 * ticks) % std::f32::consts::TAU;
         }
+        self.camera.orbit = self.orbit;
         self.shot = Some(self.camera.follow(&own.pilot, self.stunt, ticks, sight));
     }
 
@@ -995,7 +1064,7 @@ impl ClientState {
         let own = *own;
         let mut now = own.panel();
         now.smoke = self.smoke;
-        now.firing = self.keys.jump && !(now.grounded && now.speed < 0.05);
+        now.firing = self.fires() && !(now.grounded && now.speed < 0.05);
         let last = self.panels.get(&jet).map_or(now, |p| p.1);
         self.panels.insert(jet, (last, now));
         self.heard.insert(jet, self.ticks);
@@ -1180,9 +1249,13 @@ impl ClientState {
         self.sprint = self.keys.sprint;
         let edge = self.layout.as_ref().is_some_and(ui::Layout::sprints);
         if pressed && (!edge || self.vector[1] < 0.15) {
-            self.mode = (self.mode + 1) % rules::MODES.len() as u8;
-            self.announce = 40;
+            self.next_mode();
         }
+    }
+
+    fn next_mode(&mut self) {
+        self.mode = (self.mode + 1) % rules::MODES.len() as u8;
+        (self.announce, self.changed.1) = (40, 0);
     }
 }
 
@@ -1236,6 +1309,8 @@ struct Kept {
     shakes: SettingKey,
     speaks: SettingKey,
     lands: SettingKey,
+    /// Only on a PC: a mouse that is pulled lifts the nose.
+    inverts: Option<SettingKey>,
 }
 
 impl Kept {
@@ -1253,8 +1328,14 @@ impl Kept {
             let spec = SettingSpec::choice(key, text(key, "name"), options, first.into()).tooltip(text(key, "about"));
             choices.push(r.register_setting(spec)?);
         }
-        let mut toggle = |key: &str| r.register_setting(SettingSpec::toggle(key, text(key, "name"), true).tooltip(text(key, "about")));
-        Ok(Self { choices: std::array::from_fn(|i| choices[i]), shakes: toggle("shakes")?, speaks: toggle("speaks")?, lands: toggle("lands")? })
+        let mut toggle = |key: &str, first| r.register_setting(SettingSpec::toggle(key, text(key, "name"), first).tooltip(text(key, "about")));
+        Ok(Self {
+            choices: std::array::from_fn(|i| choices[i]),
+            shakes: toggle("shakes", true)?,
+            speaks: toggle("speaks", true)?,
+            lands: toggle("lands", true)?,
+            inverts: if phone() { None } else { Some(toggle("inverts", false)?) },
+        })
     }
 }
 
@@ -1354,6 +1435,33 @@ impl Mod {
         })
     }
 
+    /// How a PC's mouse and keys are in this frame.
+    fn see(&self, host: &dyn ClientHost) {
+        let down = |does: desk::Does| match does.key() {
+            desk::Key::Game(k) => host.vanilla_key_mapping(k).ok().and_then(|m| m.is_down(host).ok()).unwrap_or(false),
+            desk::Key::Own(k) => host.mod_key_mapping(MOD, k).ok().and_then(|m| m.is_down(host).ok()).unwrap_or(false),
+        };
+        let now = desk::Press::ALL.map(|p| down(p.does()));
+        let (cannon, looks) = (down(desk::Does::Cannon), down(desk::Does::Look));
+        let mut c = lock(&self.client);
+        let looks = looks && c.riding.is_some();
+        c.desk.see(now, cannon, looks);
+    }
+
+    /// What they are called.
+    fn names(host: &dyn ClientHost) -> desk::Names {
+        desk::Names::new(|key| match key {
+            desk::Key::Game(k) => {
+                let m = host.vanilla_key_mapping(k).ok()?;
+                Some((m.binding(host).ok()?.to_owned(), host.text_string(&m.translated_key_message(host).ok()?)))
+            }
+            desk::Key::Own(k) => {
+                let m = host.mod_key_mapping(MOD, k).ok()?;
+                Some((m.binding(host).ok()?.0.to_owned(), host.text_string(&m.translated_key_message(host).ok()?)))
+            }
+        })
+    }
+
     /// Has the game keep what the pilot chose in here, and takes in what was chosen elsewhere.
     fn keep(&self, host: &mut dyn ClientHost) {
         let Some(kept) = self.kept.get() else { return };
@@ -1361,9 +1469,10 @@ impl Mod {
         let calm = host.setting_bool(kept.shakes) == Ok(false);
         let speaks = host.setting_bool(kept.speaks) != Ok(false);
         let lands = host.setting_bool(kept.lands) != Ok(false);
+        let inverts = kept.inverts.is_some_and(|k| host.setting_bool(k) == Ok(true));
         let new = {
             let mut c = lock(&self.client);
-            (c.calm, c.camera.calm, c.speaks, c.lands) = (calm, calm, speaks, lands);
+            (c.calm, c.camera.calm, c.speaks, c.lands, c.inverts) = (calm, calm, speaks, lands, inverts);
             c.agree(there)
         };
         // The game tells its other listeners of it, so not while the state is held.
@@ -1720,12 +1829,16 @@ impl Mod {
         let playing = host.playing();
         let (want, read) = {
             let c = lock(&self.client);
-            (cfg!(target_os = "android") && c.riding.is_some() && playing, c.riding.is_some() && c.layout.is_none())
+            (phone() && c.riding.is_some() && playing, phone() && c.riding.is_some() && c.layout.is_none())
         };
         if read {
             // The game's own file, beside its options: only read, and only here.
-            let text = cfg!(target_os = "android").then(|| std::fs::read_to_string("sunrise-touch.json").ok()).flatten();
+            let text = std::fs::read_to_string("sunrise-touch.json").ok();
             lock(&self.client).layout = Some(ui::Layout::read(text.as_deref()));
+        }
+        if !phone() && playing && { let c = lock(&self.client); c.riding.is_some() && c.names.is_none() } {
+            let names = Self::names(host);
+            lock(&self.client).names = Some(names);
         }
         let hidden = lock(&self.client).hidden;
         if want && !hidden && host.hud_mode() == HudMode::AllVisible {
@@ -1738,8 +1851,9 @@ impl Mod {
             lock(&self.client).hidden = false;
         }
         if !playing {
-            // The layout may be changed meanwhile.
-            lock(&self.client).layout = None;
+            // The layout and the keys may be changed meanwhile.
+            let mut c = lock(&self.client);
+            (c.layout, c.names) = (None, None);
         }
     }
 
@@ -1953,6 +2067,45 @@ impl Mod {
             .collect();
         ui::scope(&mut out, [36.0, 36.0], 28.0, time / 60.0, &spots);
 
+        // A PC's keys, where the hotbar was.
+        let mut foot = h;
+        if let Some(names) = &c.names {
+            use desk::{Does, Press};
+            let shows = desk::Shows { mode: c.mode, view: c.view as u8, smoke: c.smoke, stunt: c.stunt };
+            let cells = ui::bar([w, h], &desk::BAR.map(<[_]>::len));
+            for (cell, does) in cells.iter().zip(desk::BAR.into_iter().flatten().copied()) {
+                let left = match does {
+                    Does::Missile => Some(now.missiles),
+                    Does::Flares => Some(now.salvos),
+                    _ => None,
+                };
+                let held = match does {
+                    Does::Cannon => c.desk.holds,
+                    Does::Missile => c.desk.is_down(Press::Missile),
+                    Does::Flares => c.desk.is_down(Press::Flares),
+                    Does::Smoke => c.desk.is_down(Press::Smoke),
+                    Does::Hands => c.desk.is_down(Press::Hands),
+                    Does::Speed => c.desk.is_down(Press::Speed),
+                    Does::Look => c.desk.looks,
+                    Does::Eject => c.leaving > 0,
+                    _ => false,
+                };
+                ui::cell(&mut out, cell, does.icon(shows), held, left != Some(0));
+                let ([x, y, wide, tall], cap) = (cell.cap, names.of(does));
+                if let Some(button) = cap.button {
+                    ui::mouse(&mut out, cell.cap, button);
+                } else {
+                    let size = (0.62 * cell.k).min((wide - 1.5) / draw.text_width(&cap.text).max(1.0));
+                    words.push(ui::Word::new(cap.text.as_str(), [x + wide / 2.0, y + (tall - 7.6 * size) / 2.0], size, 0xFFE9FFF0, 0.5));
+                }
+                if let Some(n) = left {
+                    let [x, y, wide, _] = cell.rect;
+                    words.push(ui::Word::new(format!("{n}"), [x + wide - 1.5 * cell.k, y + 1.5 * cell.k], 0.8 * cell.k, 0xFFFFE9B0, 1.0));
+                }
+                foot = cell.rect[1] - 1.0;
+            }
+        }
+
         let mut shown = Vec::new();
         if c.hidden && let Some(layout) = &c.layout {
             let shift = |b: &mut ui::Button| (0..2).for_each(|i| b.at[i] -= margin[i]);
@@ -2021,24 +2174,33 @@ impl Mod {
             burner: now.burner,
             hull: 1.0 - now.damage / 100.0,
         };
-        ui::dials(&mut out, &mut words, [w, h], &reading);
+        ui::dials(&mut out, &mut words, [w, h], foot, &reading);
         let blinks = c.ticks / 4 % 2 == 0;
-        let phone = cfg!(target_os = "android");
+        // On a PC it says which key.
+        let key = |does| c.names.as_ref().map(|n| n.text(does));
+        let told = |to: &str, or: &'static str, does| key(does).map_or(or.to_owned(), |k| to.replace("{}", k));
+        use desk::Does;
+        let flares = told("MISSILE!   FLARES: {}", "MISSILE - FLARES!", Does::Flares);
+        let stall = told("STALL - HOLD {}", "STALL - THROTTLE UP", Does::Faster);
+        let burner = told("PRESS {} AGAIN: AFTERBURNER", "STICK UP: AFTERBURNER", Does::Faster);
+        let eject = told("HOLD {} TO EJECT", "", Does::Eject);
+        let start = told("HOLD {} TO TAKE OFF    MOUSE: STEER", "HOLD THE STICK UP TO TAKE OFF    DRAG TO STEER", Does::Faster);
         let (text, size, color) = match () {
             () if now.pull_up => (if blinks { "PULL UP" } else { "" }, 1.8, 0xFFFF3030),
-            () if now.hunted => (if blinks { "MISSILE - FLARES!" } else { "" }, 1.5, 0xFFFF3030),
-            () if !now.gear && now.stalling => ("STALL - THROTTLE UP", 1.3, 0xFFFF5050),
+            () if now.hunted => (if blinks { flares.as_str() } else { "" }, 1.5, 0xFFFF3030),
+            () if c.leaving > 0 => (eject.as_str(), 1.3, 0xFFFF5050),
+            () if !now.gear && now.stalling => (stall.as_str(), 1.3, 0xFFFF5050),
+            () if c.changed.1 > 0 => (c.changed.0, 1.2, 0xFFFFE060),
             () if c.announce > 0 => (mode.name, 1.5, 0xFFFFE060),
-            () if now.gear && now.speed < 0.05 && phone => ("HOLD THE STICK UP TO TAKE OFF    DRAG TO STEER", 1.0, 0xFFE9FFF0),
-            () if now.gear && now.speed < 0.05 => ("HOLD FORWARD TO TAKE OFF    MOUSE: STEER    SNEAK: GET OUT", 1.0, 0xFFE9FFF0),
+            () if now.gear && now.speed < 0.05 => (start.as_str(), 1.0, 0xFFE9FFF0),
             () if now.gear && f64::from(now.speed) >= mode.takeoff => ("PULL UP TO TAKE OFF", 1.2, 0xFFFFE060),
             () if now.guided => (if mode.radar { "TERRAIN RADAR" } else { "AUTO PULL-UP" }, 1.0, 0xFF66FF88),
-            () if now.armed && !now.burner => ("STICK UP: AFTERBURNER", 1.2, 0xFFFF8A30),
+            () if now.armed && !now.burner => (burner.as_str(), 1.2, 0xFFFF8A30),
             () => ("", 1.0, 0),
         };
         if !text.is_empty() {
             let room = [draw.text_width(text) * size, 9.0 * size];
-            let y = ui::free_row(&shown, w / 2.0, room, [0.78, 0.86, 0.70, 0.62].map(|part| h * part));
+            let y = ui::free_row(&shown, w / 2.0, room, [0.78, 0.86, 0.70, 0.62].map(|part| foot * part));
             words.push(ui::Word::new(text, [w / 2.0, y], size, color, 0.5));
         }
         // Aboard: which jet, and what a phone without the buttons for it does instead.
@@ -2149,6 +2311,12 @@ impl Hooks for Mod {
     fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
         if let Ok(kept) = Kept::new(r) {
             let _ = self.kept.set(kept);
+        }
+        if !phone() {
+            for (id, key) in desk::OWN {
+                let label = format!("key.mobile_fighters.{id}");
+                r.register_key_mapping(KeyRegistration::new(id, key).label(&label).context(KeyConflictContext::InGame));
+            }
         }
         r.declare_general_entity(
             "fighter",
@@ -2384,6 +2552,23 @@ impl Hooks for Mod {
         Flow::Cancel
     }
 
+    /// A key of a PC went down. It may be up again before anyone looks.
+    fn input_key(&self, host: &mut dyn ClientHost, event: &mut InputKeyEvent<'_>) {
+        use desk::{Key, Press};
+        if phone() || event.action != KeyAction::Press || host.observed_screen_id().is_some() || lock(&self.client).riding.is_none() {
+            return;
+        }
+        for press in Press::ALL {
+            let hit = match press.does().key() {
+                Key::Game(k) => host.vanilla_key_mapping(k).ok().and_then(|m| m.binding(host).ok()).is_some_and(|b| b == event.key),
+                Key::Own(k) => host.mod_key_mapping(MOD, k).ok().and_then(|m| m.binding(host).ok()).is_some_and(|b| b.0 == event.key && b.1 == ClientModifiers::default()),
+            };
+            if hit {
+                lock(&self.client).desk.press(press);
+            }
+        }
+    }
+
     /// Climbing in: right-click, or a tap on a phone.
     fn entity_interact(
         &self,
@@ -2458,7 +2643,8 @@ impl Hooks for Mod {
     ) -> Flow {
         let strike = event.key == InteractionKey::Attack;
         {
-            // Nothing is dug or used from the cockpit: Attack is a missile, and Use is flares.
+            // Nothing is dug or used from the cockpit. On a phone Attack is a missile and Use is
+            // flares; on a PC they are the cannon and a missile, and Jump is flares.
             let mut c = lock(&self.client);
             if c.riding.is_some() {
                 let which = match event.key {
@@ -2466,6 +2652,12 @@ impl Hooks for Mod {
                     InteractionKey::Use => 1,
                     _ => return Flow::Continue,
                 };
+                if !phone() {
+                    if event.attempt == InteractionAttempt::Press {
+                        c.desk.click(!strike);
+                    }
+                    return Flow::Cancel;
+                }
                 if event.attempt == InteractionAttempt::Press && !c.held_keys[which] {
                     c.pressed[which] = true;
                     c.held_keys[which] = true;
@@ -2500,6 +2692,9 @@ impl Hooks for Mod {
         let mut c = lock(&self.client);
         let keys = &mut event.input.key_presses;
         keys.sneak = c.sneaks(keys.sneak, screen);
+        if !phone() {
+            keys.sneak = c.leaves(keys.sneak);
+        }
         (c.keys, c.vector) = (*keys, event.input.move_vector);
     }
 
@@ -2592,6 +2787,9 @@ impl Hooks for Mod {
 
     /// The pilot's jet is flown up to this very frame, just before it is drawn.
     fn render_frame_pre(&self, host: &mut dyn ClientHost, event: &mut RenderFramePreEvent) {
+        if !phone() {
+            self.see(host);
+        }
         self.fly(host, event.world_partial_tick.into());
     }
 
@@ -2618,7 +2816,7 @@ impl Hooks for Mod {
                 // Sprint held while climbing in is not a press.
                 c.sprint = c.keys.sprint;
                 c.announce = 60;
-            } else if c.riding.is_some() {
+            } else if c.riding.is_some() && phone() {
                 c.sprint_key(toggles);
             }
             if player.is_none() {
@@ -2663,15 +2861,36 @@ impl Hooks for Mod {
         };
         // The pilot's jet, up to this very tick: so the server hears of it evenly.
         let pull_up = self.fly(host, 0.0);
-        let (boarded, left, keys, vector, mode, hidden, [launch, flare], smoke, cues) = {
+        let (boarded, left, keys, vector, mode, hidden, fires, [launch, flare], smoke, cues) = {
             let mut c = lock(&self.client);
             if let Some(own) = &mut c.own {
                 own.pull_up = pull_up;
             }
             c.aboard = if c.riding.is_some() { c.aboard.saturating_add(1) } else { 0 };
             // What was held on climbing in is let go first.
-            let pressed = if c.aboard > 1 { c.press(down) } else { c.held_keys = down; [false; 2] };
+            let (went, fired) = c.desk.take();
+            let pressed = match c.aboard > 1 {
+                false => {
+                    c.held_keys = down;
+                    [false; 2]
+                }
+                true if phone() => c.press(down),
+                true => {
+                    use desk::Press;
+                    if went[Press::Speed as usize] {
+                        c.next_mode();
+                    }
+                    if went[Press::Smoke as usize] {
+                        c.puff();
+                    }
+                    if went[Press::Hands as usize] {
+                        c.swap_hands();
+                    }
+                    [went[Press::Missile as usize], went[Press::Flares as usize]]
+                }
+            };
             c.pressed = [false; 2];
+            let fires = if phone() { c.keys.jump } else { fired && c.aboard > 1 };
             let cues = c.note(pressed);
             c.glide();
             if c.riding.is_none() {
@@ -2685,6 +2904,7 @@ impl Hooks for Mod {
                 c.vector,
                 c.mode,
                 hidden,
+                fires,
                 pressed,
                 c.smoke,
                 cues,
@@ -2726,7 +2946,7 @@ impl Hooks for Mod {
             let mut c = lock(&self.client);
             c.finger(look);
             c.held = None;
-            let asks = [keys.jump, hidden.is_some() && keys.sneak];
+            let asks = [fires, hidden.is_some() && keys.sneak];
             c.word(boarded, asks).filter(|_| jet.is_some() || hidden.is_some())
         };
         if jet.is_none() && hidden.is_none() {
@@ -2950,7 +3170,9 @@ impl Hooks for Mod {
                 ui::Pick::Smoke(s) => s == smoke,
                 _ => false,
             };
-            ui::plate(&mut out, t.rect, if on { 0xD01F_4030 } else { 0xC016_211C }, if on { 0xFF66_FF88 } else { 0xFF4A_5A52 });
+            let under = !phone() && t.holds(event.screen.mouse);
+            let fill = if on { 0xD01F_4030 } else if under { 0xE028_3C33 } else { 0xC016_211C };
+            ui::plate(&mut out, t.rect, fill, if on { 0xFF66_FF88 } else if under { 0xFFE9_FFF0 } else { 0xFF4A_5A52 });
             ui::icon(&mut out, t.icon, [x + w / 2.0, y + h * 0.38], h * 0.30, 1.0);
         }
         for (q, color) in out {
@@ -4826,6 +5048,75 @@ mod tests {
                 assert!(own.pilot.at[2] > f64::from(own.told.speed) * 10.0, "and flies on: {:?}", own.pilot.at);
             }
         }
+    }
+
+    #[test]
+    fn at_a_pc_the_look_turns_as_far_as_on_foot_and_can_be_the_other_way_about() {
+        let mut c = aloft(1, false);
+        c.fly(&Sky, &|_, _| 1.0, [0.0; 2], 0.0);
+        c.fly(&Sky, &|_, _| 1.0, [10.0, 6.0], 1.0 / 3.0);
+        let [yaw, pitch, _] = c.own.unwrap().pilot.aim.look.angles(0.0);
+        assert!((yaw - 10.0).abs() < 0.3 && (pitch - 6.0).abs() < 0.3, "{yaw} {pitch}");
+        c.inverts = true;
+        assert_eq!(c.finger([13.0, 11.0]), [3.0, -5.0]);
+    }
+
+    #[test]
+    fn at_a_pc_a_pilot_looks_round_without_steering() {
+        for stunt in [false, true] {
+            let mut c = aloft(1, stunt);
+            let mut look = [0.0f32; 2];
+            let mut fly = |c: &mut ClientState, frames: std::ops::Range<u32>, by: [f32; 2]| {
+                for n in frames {
+                    look = [look[0] + by[0], look[1] + by[1]];
+                    c.fly(&Sky, &|_, _| 1.0, look, f64::from(n) / 3.0);
+                }
+            };
+            fly(&mut c, 0..2, [0.0; 2]);
+            let (way, view) = (c.attitude(1, 1.0).unwrap(), c.shot.unwrap().turn);
+            c.desk.see(Default::default(), false, true);
+            fly(&mut c, 2..32, [4.0, 1.0]);
+            assert_eq!((c.orbit, c.dragged), ([120.0, 30.0], [0.0; 2]), "{stunt}");
+            assert!(c.attitude(1, 1.0).unwrap().off(way) < 0.5, "{stunt}: the jet stays on its way");
+            assert!(c.shot.unwrap().turn.off(view) > 90.0, "{stunt}: and the view goes round it");
+            // Round and round, but never over its head.
+            fly(&mut c, 32..92, [4.0, 4.0]);
+            assert_eq!(c.orbit, [0.0, desk::STEEP], "{stunt}");
+            c.desk.see(Default::default(), false, false);
+            fly(&mut c, 92..152, [0.0; 2]);
+            assert_eq!(c.orbit, [0.0; 2], "{stunt}: let go of, it is behind the jet again");
+            assert!(c.shot.unwrap().turn.off(view) < 6.0 && c.attitude(1, 1.0).unwrap().off(way) < 0.5, "{stunt}");
+        }
+    }
+
+    #[test]
+    fn at_a_pc_getting_out_takes_a_moment_in_the_air_and_none_on_the_ground() {
+        let mut c = aloft(1, false);
+        c.fly(&Sky, &|_, _| 1.0, [0.0; 2], 0.0);
+        assert_eq!((0..99).take_while(|_| !c.leaves(true)).count() as u32, desk::LEAVES);
+        assert!(!c.leaves(false) && c.leaving == 0 && !c.leaves(true), "let go of, it begins anew");
+        c.own.as_mut().unwrap().pilot.grounded = true;
+        assert!(!c.leaves(false) && c.leaves(true) && c.leaving == 0);
+        c.riding = None;
+        assert!(c.leaves(true), "and on foot it is for sneaking");
+    }
+
+    #[test]
+    fn at_a_pc_a_key_turns_the_smoke_off_and_on_as_it_was() {
+        let mut c = aloft(1, false);
+        c.puff();
+        assert_eq!((c.smoke, c.changed.0), (1, "WHITE SMOKE"), "never chosen, it is white");
+        c.smoke = 3;
+        c.puff();
+        assert_eq!((c.smoke, c.changed.0), (0, "SMOKE OFF"));
+        c.puff();
+        assert_eq!((c.smoke, c.changed.0), (3, "BLUE SMOKE"));
+        c.swap_hands();
+        assert!(c.stunt && c.changed.0.starts_with("STUNT"));
+        c.swap_hands();
+        assert!(!c.stunt && c.changed.0.starts_with("EASY"));
+        (0..99).for_each(|_| c.fade());
+        assert_eq!(c.changed.1, 0);
     }
 
     #[test]

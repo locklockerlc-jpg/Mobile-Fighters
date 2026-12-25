@@ -1,7 +1,7 @@
 id = "mobile_fighters"
 name = "Mobile Fighters"
-version = "2.0.2"
-description = "Fly an F-22 Raptor with touch controls made for phones, at up to 670 blocks a second: missiles, flares, cannon, six cameras and two ways to steer."
+version = "2.1.0"
+description = "Fly an F-22 Raptor on a phone or a PC, at up to 670 blocks a second: missiles, flares, cannon, six cameras, and two ways to steer."
 authors = ["looblca"]
 license = "MIT"
 license_url = "https://github.com/locklockerlc-jpg/Mobile-Fighters/blob/main/LICENSE"

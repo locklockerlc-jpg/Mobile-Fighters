@@ -79,6 +79,8 @@ pub struct Camera {
     lift: f32,
     /// Nothing shakes or kicks it.
     pub calm: bool,
+    /// How far the pilot looks round from it: to the right, and down, in degrees.
+    pub orbit: [f32; 2],
 }
 
 /// Ticks the stunt scheme's view is behind the jet, and those the jet's way is smoothed over.
@@ -181,8 +183,9 @@ impl Camera {
         let back = view.back + (self.more + f64::from(kicked) * 3.4) * (view.back / 15.5).min(1.6);
         let off = [wave(1.9, 3.1), view.up - f64::from(over) * 0.5 + wave(2.3, 3.7), -back];
         // Where it stands `lift` degrees higher, how it is turned there, and how much of the way is clear.
+        let [round, over] = self.orbit;
         let stand = |lift: f32| {
-            let turn = base.aside(view.aside).pull(view.down + lift, 0.0);
+            let turn = base.aside(view.aside + round).pull(view.down + lift + over, 0.0);
             let eye = turn.apply(off);
             let to: P = std::array::from_fn(|i| middle[i] + eye[i] - shift[i] * share);
             let far = (0..3).map(|i| (to[i] - middle[i]).powi(2)).sum::<f64>().sqrt().max(1.0e-6);

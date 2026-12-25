@@ -4,11 +4,12 @@
 
 # Mobile Fighters
 
-### Fly an F-22 Raptor in Minecraft, on your phone.
+### Fly an F-22 Raptor in Minecraft, on your phone or your PC.
 
-[![Version 2.0.2](https://img.shields.io/badge/version-2.0.2-2fb7ff?style=for-the-badge)](CHANGELOG.md)
+[![Version 2.1.0](https://img.shields.io/badge/version-2.1.0-2fb7ff?style=for-the-badge)](CHANGELOG.md)
 ![Minecraft 26.3](https://img.shields.io/badge/minecraft-26.3-3f8f3a?style=for-the-badge)
-![Made for Starling](https://img.shields.io/badge/made_for-Starling-8a4bd6?style=for-the-badge)
+![Phone: Starling](https://img.shields.io/badge/phone-Starling-8a4bd6?style=for-the-badge)
+![PC: Sunrise](https://img.shields.io/badge/pc-Sunrise-e8743b?style=for-the-badge)
 [![Tests](https://img.shields.io/github/actions/workflow/status/locklockerlc-jpg/Mobile-Fighters/check.yml?branch=main&style=for-the-badge&label=tests)](https://github.com/locklockerlc-jpg/Mobile-Fighters/actions/workflows/check.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-44546a?style=for-the-badge)](LICENSE)
 [![Made with Claude Opus 5.6](https://img.shields.io/badge/made_with-Claude_Opus_5.6-d97757?style=for-the-badge&logo=claude&logoColor=white)](#-made-with-claude-opus-56)
@@ -21,9 +22,10 @@
 
 </div>
 
-Mobile Fighters puts a jet in your pocket. Climb in, push the stick up, and Starling's touch buttons turn into jet
-controls: missiles, flares, a cannon, six cameras and an ejection seat. Made by **looblca** for
-[Starling](https://github.com/starling-client/starling).
+Mobile Fighters puts a jet in your pocket. Climb in, push the stick up, and the touch buttons turn into jet controls:
+missiles, flares, a cannon, six cameras and an ejection seat. On a PC you fly the same jet with mouse and keyboard.
+Made by **looblca** for [Starling](https://github.com/starling-client/starling) on phones and
+[Sunrise](https://github.com/sunrise-org/sunrise) on PCs.
 
 ## 🎬 See it fly
 
@@ -39,12 +41,17 @@ controls: missiles, flares, a cannon, six cameras and an ejection seat. Made by 
 
 <b>Made for thumbs</b> (the white circles are the fingers), and <b>six cameras</b>: this one is Fly-by.
 
+<img src="page/pc.jpg" alt="The jet on a PC, with a bar of keys at the bottom of the screen" width="100%">
+
+<b>And for a PC:</b> the mouse steers, and the bar at the bottom shows every key.
+
 </div>
 
 ## ✨ What's in it
 
 - ⚡ **Very fast.** Up to 670 blocks a second. That is a real F-22's top speed.
-- 🕹️ **Two ways to steer.** In **Easy** you drag and the jet flies where you point. In **Stunt** you roll and loop it by hand.
+- 📱💻 **Phone and PC.** Thumbs on one, mouse and keyboard on the other. It is the same mod.
+- 🕹️ **Two ways to steer.** In **Easy** the jet flies where you point. In **Stunt** you roll and loop it by hand.
 - 🌍 **Land to the horizon.** The jet outruns the loading of the world, so the hills, seas and forests ahead are drawn before their blocks arrive.
 - 🚀 **Weapons.** A cannon, six homing missiles and eight sets of flares. They refill by themselves.
 - 💥 **Explosions** that light up the land and leave a crater.
@@ -63,14 +70,28 @@ controls: missiles, flares, a cannon, six cameras and an ejection seat. Made by 
 
 ## 📲 Install
 
+There are two files. Take the one for your device.
+
+### 📱 On a phone
+
 You need [Starling](https://github.com/starling-client/starling) on a 64-bit phone, in a version that runs Minecraft 26.3 mods.
 
-1. Download [**mobile-fighters-2.0.2.smod**](https://github.com/locklockerlc-jpg/Mobile-Fighters/raw/starling/mobile-fighters-2.0.2.smod), and add it in Starling under **Installed > Import**.
+1. Download [**mobile-fighters-2.1.0-phone.smod**](https://github.com/locklockerlc-jpg/Mobile-Fighters/raw/downloads/mobile-fighters-2.1.0-phone.smod), and add it in Starling under **Installed > Import**.
 2. Tap **Options > Mods > Compile**, and wait until it is done. The first time takes a few minutes.
 3. Restart the game.
 
-> Take this file, not the one under Releases. That one is made for the Sunrise mod store, and Starling 0.9.3 cannot read
-> it yet: it says ``unknown field `game` ``.
+> Take this file, not the one for PCs or the one under Releases. Starling 0.9.3 cannot read those yet: it says
+> ``unknown field `game` ``.
+
+### 💻 On a PC
+
+You need the [Sunrise launcher](https://playsunrise.net/download) for Windows, Mac or Linux, and a Microsoft account that
+owns Minecraft: Java Edition. Sunrise is that game, rewritten in Rust. The mod does not run in the normal Java Edition.
+
+1. Download [**mobile-fighters-2.1.0-pc.smod**](https://github.com/locklockerlc-jpg/Mobile-Fighters/raw/downloads/mobile-fighters-2.1.0-pc.smod).
+2. In Sunrise's launcher, open **Mods > Installed > Add from source**, and pick the file. The launcher warns about every
+   mod that is not from its store: choose **Install unreviewed mod**.
+3. Turn the mod on, and choose **Build**. The first time takes a few minutes. Then play!
 
 ## 🛫 Your first flight
 
@@ -82,15 +103,17 @@ You need [Starling](https://github.com/starling-client/starling) on a 64-bit pho
    <tr align="center"><td>Blaze powder</td><td>Ender pearl</td><td>Blaze powder</td></tr>
    </table>
 
-2. **Park it** on a long, flat place, and tap the jet to climb in.
-3. **Hold the stick up.** The nose lifts by itself when you are fast enough.
-4. **Drag the screen** to steer. Keep holding the stick up for the afterburner.
-5. **To land,** pull the stick down to slow down, and come in flat and gently. The wheels come out by themselves.
+2. **Park it** on a long, flat place, and tap or right-click the jet to climb in.
+3. **Hold the stick up,** or W on a PC. The nose lifts by itself when you are fast enough.
+4. **Drag the screen** or move the mouse to steer. Keep holding the stick or W for the afterburner.
+5. **To land,** pull the stick down or hold S to slow down, and come in flat and gently. The wheels come out by themselves.
 
 > [!WARNING]
 > Crashes and missiles break blocks. Keep away from builds you love.
 
 ## 🎮 Controls
+
+### 📱 On a phone
 
 While you fly, the buttons show jet icons.
 
@@ -108,6 +131,33 @@ While you fly, the buttons show jet icons.
 | Perspective | Camera |
 | Inventory | Flight menu: speed, controls, camera, smoke, bag |
 
+### 💻 On a PC
+
+While you fly, a bar at the bottom shows every key, and how many missiles and flares are left.
+
+| Key | What it does |
+|---|---|
+| Mouse | Steer |
+| W | More power. Keep holding it for the afterburner |
+| S | Less power, and brakes on the ground |
+| A and D | Roll |
+| Left click (hold) | Cannon |
+| Right click | Missile |
+| Space | Flares |
+| Ctrl | Speed mode |
+| F5 | Camera |
+| V (hold) | Look around while the jet flies on |
+| R | Air show smoke on or off |
+| B | Easy or Stunt |
+| E | Flight menu: speed, controls, camera, smoke, bag |
+| Shift | Get out. In the air, hold it to eject |
+
+You can change the keys in **Options > Controls > Key Binds**. The jet uses the keys you have there for walking, jumping
+and so on, and V, R and B are at the end of the list, under Mobile Fighters. Do you like to pull the mouse back to climb?
+Switch it on in **Options > Mods**.
+
+### Everywhere
+
 The game remembers what you choose. The same choices are in **Options > Mods**, with switches for the camera shake, the
 cockpit voice, and the land that is drawn before it loads.
 
@@ -117,13 +167,13 @@ cockpit voice, and the land that is drawn before it loads.
 <summary><b>Why does the ground look simpler when I go fast?</b></summary>
 <br>
 
-The jet is faster than your phone can load the world. Until the real blocks are there, a simpler picture of the same
+The jet is faster than the game can load the world. Until the real blocks are there, a simpler picture of the same
 land is drawn. **It is only a picture, and never changes your world.** Slow down and the real blocks come in. You can
 switch it off in **Options > Mods**, under "Draw land before it loads".
 </details>
 
 <details>
-<summary><b>It stutters on my phone. What can I do?</b></summary>
+<summary><b>It stutters. What can I do?</b></summary>
 <br>
 
 Lower the render distance, and switch off "Draw land before it loads" in **Options > Mods**. Flying in Fast in place of
@@ -134,15 +184,20 @@ Realistic helps too, because less of the world has to load.
 <summary><b>Can I fly with friends?</b></summary>
 <br>
 
-Yes. Everyone needs the same version of the mod, and so does the server, or the friend whose world you play in.
+Yes, phones with phones and PCs with PCs. Everyone needs the same version of the mod, and so does the server, or the friend
+whose world you play in.
+
+A phone and a PC can't join each other yet. That is not up to this mod: Sunrise asks everyone who joins for a library that
+Starling 0.9.3 doesn't have.
 </details>
 
 <details>
 <summary><b>Is there a version for Java or Bedrock?</b></summary>
 <br>
 
-No. Mobile Fighters is written in Rust for Starling and [Sunrise](https://github.com/sunrise-org/sunrise), and their mods
-don't run on Java or Bedrock. On Java Edition, try [SKY ACES](https://www.curseforge.com/minecraft/mc-mods/fighter-jets-overhaul)!
+No. The PC version is for [Sunrise](https://github.com/sunrise-org/sunrise), and the phone version for
+[Starling](https://github.com/starling-client/starling). Both are Minecraft written in Rust, and their mods don't run on Java
+or Bedrock. On Java Edition, try [SKY ACES](https://www.curseforge.com/minecraft/mc-mods/fighter-jets-overhaul)!
 </details>
 
 <details>
@@ -173,7 +228,7 @@ If you want to change the code, start with [CONTRIBUTING.md](CONTRIBUTING.md).
 - ✈️ **The jet:** its 3D model, its paint and its flames.
 - 🔊 **The sounds:** the engine, the wind, the cannon and the sonic boom.
 - 🎬 **The pictures:** the icon in the storm, and every clip on this page.
-- 🧪 **The tests:** 136 checks of the code, and test flights in the real game.
+- 🧪 **The tests:** 144 checks of the code, and test flights in the real game.
 
 ## 🙏 Credits
 

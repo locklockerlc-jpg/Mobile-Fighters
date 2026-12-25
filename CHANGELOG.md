@@ -2,6 +2,18 @@
 
 What is new in each version, newest first.
 
+## 2.1.0 (25 December 2026)
+
+**Now for PCs, too**, next to the phone version:
+
+- Fly with mouse and keyboard. Hold left click for the cannon, right click for a missile, Space for flares.
+- A bar at the bottom of the screen shows every key, and how many missiles and flares are left. It shows your own keys if you have changed them.
+- Hold V to look around while the jet flies on. R turns the smoke on and off, and B changes between Easy and Stunt.
+- In the air you hold Shift for a moment to eject, so a quick press can't throw you out.
+- The mouse is as fast in the jet as on foot, and you can have it the other way up in **Options > Mods**.
+
+On a phone everything works as before.
+
 ## 2.0.2 (25 December 2026)
 
 - The far land you see at high speed now takes its colours from your own game, so it matches your texture pack.
