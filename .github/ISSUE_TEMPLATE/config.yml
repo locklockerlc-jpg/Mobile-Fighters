@@ -1,1 +1,5 @@
 blank_issues_enabled: true
+contact_links:
+  - name: 📱 How do I install it on my phone?
+    url: https://github.com/locklockerlc-jpg/Mobile-Fighters#-install-on-your-phone
+    about: Four easy steps with pictures, and what to do when one of them goes wrong.

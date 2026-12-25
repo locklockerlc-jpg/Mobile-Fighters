@@ -6,6 +6,14 @@
 
 ### Fly an F-22 Raptor in Minecraft, on your phone or your PC.
 
+<a href="#-install-on-your-phone"><img src=".github/media/phone-button.webp" alt="Install on your phone: 4 easy steps" width="640"></a>
+
+### 💻 On a PC? [Install it here](#-install-on-a-pc)
+
+<img src=".github/media/sunset.webp" alt="The Raptor races into the sunset with its afterburner on" width="100%">
+
+<sub>670 blocks a second, into the sunset. Every clip on this page is from the real game.</sub>
+
 [![Version 2.1.0](https://img.shields.io/badge/version-2.1.0-2fb7ff?style=for-the-badge)](CHANGELOG.md)
 ![Minecraft 26.3](https://img.shields.io/badge/minecraft-26.3-3f8f3a?style=for-the-badge)
 ![Phone: Starling](https://img.shields.io/badge/phone-Starling-8a4bd6?style=for-the-badge)
@@ -14,11 +22,7 @@
 [![MIT license](https://img.shields.io/badge/license-MIT-44546a?style=for-the-badge)](LICENSE)
 [![Made with Claude Opus 5.6](https://img.shields.io/badge/made_with-Claude_Opus_5.6-d97757?style=for-the-badge&logo=claude&logoColor=white)](#-made-with-claude-opus-56)
 
-[**Install**](#-install) · [**First flight**](#-your-first-flight) · [**Controls**](#-controls) · [**Questions**](#-questions) · [**What's new**](CHANGELOG.md)
-
-<img src=".github/media/sunset.webp" alt="The Raptor races into the sunset with its afterburner on" width="100%">
-
-<sub>670 blocks a second, into the sunset. Every clip on this page is from the real game.</sub>
+[**📱 Phone steps**](#-install-on-your-phone) · [**💻 PC steps**](#-install-on-a-pc) · [**First flight**](#-your-first-flight) · [**Controls**](#-controls) · [**Questions**](#-questions) · [**What's new**](CHANGELOG.md)
 
 </div>
 
@@ -26,6 +30,68 @@ Mobile Fighters puts a jet in your pocket. Climb in, push the stick up, and the 
 missiles, flares, a cannon, six cameras and an ejection seat. On a PC you fly the same jet with mouse and keyboard.
 Made by **looblca** for [Starling](https://github.com/starling-client/starling) on phones and
 [Sunrise](https://github.com/sunrise-org/sunrise) on PCs.
+
+<a name="-install"></a>
+
+## 📱 Install on your phone
+
+You need [Starling](https://github.com/starling-client/starling) 0.9.3 on a 64-bit phone. There is no file to look for: you
+only copy one link.
+
+### 1️⃣ Copy this link
+
+```
+https://github.com/locklockerlc-jpg/Mobile-Fighters/raw/downloads/mobile-fighters-phone.smod
+```
+
+Tap the two small squares next to it, or hold your finger on it.
+
+### 2️⃣ Paste it in Starling
+
+Open **Mods** (A), paste the link into the search box (B), and tap **Import .smod** (C).
+
+<img src=".github/media/step-2.png" alt="Starling: tap Mods, paste the link into the search box, then tap Import .smod" width="600">
+
+### 3️⃣ Compile
+
+Tap **Play**. In the game, open **Options > Mods** and tap **Compile** (A). It asks if you are sure, so tap **Compile** again (B).
+Then wait a few minutes.
+
+<img src=".github/media/step-3.png" alt="In the game, under Options and Mods: tap Compile, then tap Compile again" width="600">
+
+### 4️⃣ Restart
+
+Tap **Restart now**. That's all! Now [get your jet and take off](#-your-first-flight).
+
+<img src=".github/media/step-4.png" alt="Your native mods are ready: tap Restart now, and fly" width="600">
+
+> [!IMPORTANT]
+> On a phone, don't take the file under **Releases**. It is for PCs, and Starling 0.9.3 can't read it yet: it says
+> ``unknown field `game` ``.
+
+<details>
+<summary><b>Something went wrong? Or is there a new version?</b></summary>
+<br>
+
+| What you see | What to do |
+|---|---|
+| ``unknown field `game` `` | That was the file for PCs. Copy the link from step 1. |
+| There is no **Compile** button | Starling doesn't have the mod yet. Do step 2 again. |
+| Red words that say **Compile again** | Starling itself was updated. Do steps 3 and 4 again. |
+| The mod has a new version | Do all four steps again, with the same link. The new version replaces the old one. |
+| You would rather have a file | [Download it](https://github.com/locklockerlc-jpg/Mobile-Fighters/raw/downloads/mobile-fighters-phone.smod), and tap **Installed > + Import** in Starling. Then go on with step 3. |
+
+</details>
+
+## 💻 Install on a PC
+
+You need the [Sunrise launcher](https://playsunrise.net/download) for Windows, Mac or Linux, and a Microsoft account that
+owns Minecraft: Java Edition. Sunrise is that game, rewritten in Rust. The mod does not run in the normal Java Edition.
+
+1. Download [**mobile-fighters-2.1.0-pc.smod**](https://github.com/locklockerlc-jpg/Mobile-Fighters/raw/downloads/mobile-fighters-2.1.0-pc.smod).
+2. In Sunrise's launcher, open **Mods > Installed > Add from source**, and pick the file. The launcher warns about every
+   mod that is not from its store: choose **Install unreviewed mod**.
+3. Turn the mod on, and choose **Build**. The first time takes a few minutes. Then play!
 
 ## 🎬 See it fly
 
@@ -67,31 +133,6 @@ Made by **looblca** for [Starling](https://github.com/starling-client/starling) 
 | Fast | 72 blocks a second | Stunts and fights near home |
 | **Realistic** (you start here) | **670 blocks a second** | Crossing the world |
 | Realistic + radar | 670 blocks a second | The same, with a radar that holds you clear of the ground |
-
-## 📲 Install
-
-There are two files. Take the one for your device.
-
-### 📱 On a phone
-
-You need [Starling](https://github.com/starling-client/starling) on a 64-bit phone, in a version that runs Minecraft 26.3 mods.
-
-1. Download [**mobile-fighters-2.1.0-phone.smod**](https://github.com/locklockerlc-jpg/Mobile-Fighters/raw/downloads/mobile-fighters-2.1.0-phone.smod), and add it in Starling under **Installed > Import**.
-2. Tap **Options > Mods > Compile**, and wait until it is done. The first time takes a few minutes.
-3. Restart the game.
-
-> Take this file, not the one for PCs or the one under Releases. Starling 0.9.3 cannot read those yet: it says
-> ``unknown field `game` ``.
-
-### 💻 On a PC
-
-You need the [Sunrise launcher](https://playsunrise.net/download) for Windows, Mac or Linux, and a Microsoft account that
-owns Minecraft: Java Edition. Sunrise is that game, rewritten in Rust. The mod does not run in the normal Java Edition.
-
-1. Download [**mobile-fighters-2.1.0-pc.smod**](https://github.com/locklockerlc-jpg/Mobile-Fighters/raw/downloads/mobile-fighters-2.1.0-pc.smod).
-2. In Sunrise's launcher, open **Mods > Installed > Add from source**, and pick the file. The launcher warns about every
-   mod that is not from its store: choose **Install unreviewed mod**.
-3. Turn the mod on, and choose **Build**. The first time takes a few minutes. Then play!
 
 ## 🛫 Your first flight
 
