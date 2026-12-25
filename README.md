@@ -11,6 +11,7 @@
 ![Made for Starling](https://img.shields.io/badge/made_for-Starling-8a4bd6?style=for-the-badge)
 [![Tests](https://img.shields.io/github/actions/workflow/status/locklockerlc-jpg/Mobile-Fighters/check.yml?branch=main&style=for-the-badge&label=tests)](https://github.com/locklockerlc-jpg/Mobile-Fighters/actions/workflows/check.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-44546a?style=for-the-badge)](LICENSE)
+[![Made with Claude Opus 5.6](https://img.shields.io/badge/made_with-Claude_Opus_5.6-d97757?style=for-the-badge&logo=claude&logoColor=white)](#-made-with-claude-opus-56)
 
 [**Install**](#-install) · [**First flight**](#-your-first-flight) · [**Controls**](#-controls) · [**Questions**](#-questions) · [**What's new**](CHANGELOG.md)
 
@@ -157,16 +158,34 @@ screen recording helps a lot.
 Ideas, bug reports and cool pictures are welcome in the [issues](https://github.com/locklockerlc-jpg/Mobile-Fighters/issues/new/choose).
 If you want to change the code, start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## 🧡 Made with Claude Opus 5.6
+
+<div align="center">
+
+<img src=".github/media/claude.gif" alt="The Claude logo glows, pulls its rays in and bursts open again" width="200">
+
+**looblca** had the idea, flies it on a real phone, and decides what goes in.<br>
+[**Claude Opus 5.6**](https://claude.com/claude-code), an AI by Anthropic, builds it.
+
+</div>
+
+- 🦀 **The code:** more than 12,000 lines of Rust.
+- ✈️ **The jet:** its 3D model, its paint and its flames.
+- 🔊 **The sounds:** the engine, the wind, the cannon and the sonic boom.
+- 🎬 **The pictures:** the icon in the storm, and every clip on this page.
+- 🧪 **The tests:** 136 checks of the code, and test flights in the real game.
+
 ## 🙏 Credits
 
 Inspired by [SKY ACES](https://www.curseforge.com/minecraft/mc-mods/fighter-jets-overhaul) by CobraCanaria8. Mobile
 Fighters is a separate mod and uses none of its files.
 
-The code, model, paint and sounds were made for this mod with the help of AI. The cockpit voice was made with
-[Flite](https://github.com/festvox/flite), a free speech program from Carnegie Mellon University. The letters in the icon
-are cut from the font [Exo 2](https://fonts.google.com/specimen/Exo+2).
+The code, model, paint and sounds were made for this mod with [Claude Opus 5.6](#-made-with-claude-opus-56). The cockpit
+voice was made with [Flite](https://github.com/festvox/flite), a free speech program from Carnegie Mellon University. The
+letters in the icon are cut from the font [Exo 2](https://fonts.google.com/specimen/Exo+2). The Claude name and logo belong
+to Anthropic.
 
-Fan-made. Not connected to SKY ACES, Lockheed Martin, the US Air Force, Mojang or Microsoft.
+Fan-made. Not connected to SKY ACES, Lockheed Martin, the US Air Force, Mojang, Microsoft or Anthropic.
 
 ## 📄 License
 
