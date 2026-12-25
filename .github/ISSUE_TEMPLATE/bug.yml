@@ -25,7 +25,7 @@ body:
     attributes:
       label: Mobile Fighters version
       description: It is in the file's name, and in Starling's list of mods.
-      placeholder: For example, 2.0.1
+      placeholder: For example, 2.0.2
     validations:
       required: true
   - type: input

@@ -1,6 +1,7 @@
 //! The land beyond the loaded world, for a jet that is faster than the world arrives. The server
 //! asks the world's own generator for spots of it, wide apart, on a thread of its own, and the
 //! pilot's client draws a coarse ground from them, finer the nearer it is.
+use super::colors::{Color, Palette};
 use mod_api::{BlockKey, DetachedChunkGenerator, TerrainColumn};
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
@@ -19,53 +20,76 @@ pub const SIDE: i32 = 8;
 /// Marks what is not there: no water, no land.
 pub const NONE: i16 = i16::MIN;
 
-/// What the land is covered with: its colour, and how thick trees stand on it, in hundredths.
-const COVERS: [(&str, u32, u8); 28] = [
-    ("plains", 0x5A7638, 5),
-    ("forest", 0x466F34, 62),
-    ("birch", 0x4F6C3B, 62),
-    ("dark", 0x406430, 88),
-    ("taiga", 0x4D694B, 62),
-    ("jungle", 0x337322, 92),
-    ("savanna", 0x6E6931, 12),
-    ("swamp", 0x3D712D, 40),
-    ("meadow", 0x4C6C3F, 3),
-    ("cherry", 0xB98F8C, 45),
-    ("autumn", 0x8E4A1C, 55),
-    ("pale", 0x4B5454, 60),
-    ("mycelium", 0x6F6265, 6),
-    ("sand", 0xD3C798, 0),
-    ("red sand", 0xB66322, 0),
-    ("terracotta", 0xA15A32, 0),
-    ("stone", 0x7D7D7D, 0),
-    ("gravel", 0x837F7E, 0),
-    ("snow", 0xEDF4F6, 0),
-    ("snowy trees", 0xE4ECEE, 40),
-    ("podzol", 0x5C4A26, 75),
-    ("mangrove", 0x4F6B22, 80),
-    ("calcite", 0xD8DAD5, 0),
-    ("ice", 0x8DB4FA, 0),
-    ("hills", 0x4F694F, 10),
-    ("dirt", 0x7A5A3E, 0),
-    ("mud", 0x3C393C, 20),
-    ("end stone", 0xDBDE9E, 0),
+/// What the land is covered with. How that looks the running game says: see `colors.rs`.
+#[derive(Clone, Copy)]
+pub struct Cover {
+    name: &'static str,
+    /// The blocks that lie on top, and those its trees bear.
+    pub ground: &'static str,
+    pub leaves: &'static str,
+    /// Whose tints the two of them take.
+    pub biome: &'static str,
+    /// How thick the trees stand, in hundredths.
+    trees: u8,
+    kind: f32,
+}
+
+/// The kinds of land, for the shader: the same all through, soil under the top, and soil with trees
+/// that come to a point. Between two of them lies the third.
+const BARE: f32 = 0.0;
+const SOIL: f32 = 0.5;
+const POINTED: f32 = 1.0;
+
+const fn covered(name: &'static str, ground: &'static str, leaves: &'static str, biome: &'static str, trees: u8, kind: f32) -> Cover {
+    Cover { name, ground, leaves, biome, trees, kind }
+}
+
+pub const COVERS: [Cover; 28] = [
+    covered("plains", "grass_block", "oak_leaves", "plains", 5, SOIL),
+    covered("forest", "grass_block", "oak_leaves", "forest", 62, SOIL),
+    covered("birch", "grass_block", "birch_leaves", "birch_forest", 62, SOIL),
+    covered("dark", "grass_block", "dark_oak_leaves", "dark_forest", 88, SOIL),
+    covered("taiga", "grass_block", "spruce_leaves", "taiga", 62, POINTED),
+    covered("jungle", "grass_block", "jungle_leaves", "jungle", 92, SOIL),
+    covered("savanna", "grass_block", "acacia_leaves", "savanna", 12, SOIL),
+    covered("swamp", "grass_block", "oak_leaves", "swamp", 40, SOIL),
+    covered("meadow", "grass_block", "oak_leaves", "meadow", 3, SOIL),
+    covered("cherry", "grass_block", "cherry_leaves", "cherry_grove", 45, SOIL),
+    covered("autumn", "grass_block", "red_poplar_leaves orange_poplar_leaves yellow_poplar_leaves", "dappled_forest", 55, SOIL),
+    covered("pale", "grass_block pale_moss_block", "pale_oak_leaves", "pale_garden", 60, SOIL),
+    covered("mycelium", "mycelium", "red_mushroom_block brown_mushroom_block", "mushroom_fields", 6, SOIL),
+    covered("sand", "sand", "", "", 0, BARE),
+    covered("red sand", "red_sand", "", "", 0, BARE),
+    covered("terracotta", "terracotta orange_terracotta", "", "", 0, BARE),
+    covered("stone", "stone", "", "", 0, BARE),
+    covered("gravel", "gravel", "", "", 0, BARE),
+    covered("snow", "snow_block", "", "", 0, SOIL),
+    covered("snowy trees", "snow_block", "spruce_leaves", "snowy_taiga", 40, POINTED),
+    covered("podzol", "podzol", "spruce_leaves", "old_growth_spruce_taiga", 75, POINTED),
+    covered("mangrove", "mud grass_block", "mangrove_leaves", "mangrove_swamp", 80, SOIL),
+    covered("calcite", "calcite", "", "", 0, BARE),
+    covered("ice", "packed_ice", "", "", 0, BARE),
+    covered("hills", "grass_block", "spruce_leaves", "windswept_hills", 10, POINTED),
+    covered("dirt", "dirt", "", "", 0, BARE),
+    covered("mud", "mud", "oak_leaves", "swamp", 20, BARE),
+    covered("end stone", "end_stone", "", "", 0, BARE),
 ];
 /// The one of the End's islands. They end in the air, and there are no trees to count on them.
 const END: u8 = 27;
-/// Water by where it is.
-const SEAS: [(&str, u32); 8] = [
-    ("", 0x2A4F98),
-    ("cold", 0x293F92),
-    ("frozen", 0x5E7FB8),
-    ("lukewarm", 0x2C70A4),
-    ("warm", 0x2C8FA2),
-    ("swamp", 0x3C5143),
-    ("mangrove", 0x285449),
-    ("ice", 0x86AAEE),
+/// Water by where it is: what shows of it, and the biome whose tint that takes.
+pub const SEAS: [(&str, &str, &str); 8] = [
+    ("", "water", "ocean"),
+    ("cold", "water", "cold_ocean"),
+    ("frozen", "water packed_ice", "frozen_ocean"),
+    ("lukewarm", "water", "lukewarm_ocean"),
+    ("warm", "water", "warm_ocean"),
+    ("swamp", "water", "swamp"),
+    ("mangrove", "water", "mangrove_swamp"),
+    ("ice", "ice", ""),
 ];
 
 fn cover(name: &str) -> u8 {
-    COVERS.iter().position(|c| c.0 == name).unwrap_or(0) as u8
+    COVERS.iter().position(|c| c.name == name).unwrap_or(0) as u8
 }
 
 /// One spot of the land.
@@ -112,7 +136,7 @@ impl Blocks {
 /// What a spot is covered with, from what grows there and the block that lies on top.
 fn dressed(biome: &str, on: Option<u8>) -> u8 {
     let has = |part: &str| biome.contains(part);
-    let bare = on.filter(|b| !["podzol", "dirt"].contains(&COVERS[usize::from(*b)].0));
+    let bare = on.filter(|b| !["podzol", "dirt"].contains(&COVERS[usize::from(*b)].name));
     let snowy = has("snowy") || has("frozen") || has("ice_spikes") || has("grove") && !has("cherry") || has("jagged");
     let name = match () {
         () if has("snowy_taiga") || biome == "grove" => "snowy trees",
@@ -280,14 +304,19 @@ impl<L: Copy + Eq + Hash + Send + 'static> Survey<L> {
 }
 
 /// One corner of the drawn land: where it is from [`Far::origin`], how high water stands there and
-/// whether it is that water, and its colour. The last of the colour is how thick the trees stand,
-/// or how deep the water is. The blocks of it are made by the shader.
+/// whether it is that water, its colour and that of its leaves. The last of the colour is how thick
+/// the trees stand, or how deep the water is, that of the leaves the kind of land. The blocks of it
+/// are made by the shader.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Corner {
     pub at: [f32; 3],
     pub wet: [f32; 2],
     pub color: [u8; 4],
+    pub leaf: [u8; 4],
 }
+
+/// Bytes of a corner as the pipeline takes it.
+pub const CORNER: usize = 28;
 
 /// The land as the pilot's client knows and draws it.
 #[derive(Default)]
@@ -302,9 +331,11 @@ pub struct Far {
 #[derive(Clone, Copy, Default)]
 struct Point {
     y: f32,
-    color: [f32; 3],
+    color: Color,
+    leaf: Color,
     trees: f32,
-    water: Option<(f32, [f32; 3])>,
+    kind: f32,
+    water: Option<(f32, Color)>,
 }
 
 impl Point {
@@ -312,14 +343,12 @@ impl Point {
         Point {
             y: (a.y + b.y) / 2.0,
             color: std::array::from_fn(|i| (a.color[i] + b.color[i]) / 2.0),
+            leaf: std::array::from_fn(|i| (a.leaf[i] + b.leaf[i]) / 2.0),
             trees: (a.trees + b.trees) / 2.0,
+            kind: (a.kind + b.kind) / 2.0,
             water: a.water.or(b.water),
         }
     }
-}
-
-fn rgb(c: u32) -> [f32; 3] {
-    [16, 8, 0].map(|s| (c >> s & 255) as f32)
 }
 
 /// How deep under the loaded world the coarse land lies, to be seen only where that has holes.
@@ -406,8 +435,9 @@ impl Far {
         Grid { from, spots: spots.collect() }
     }
 
-    /// Lays out the land about `at`. `there` are the chunks the game itself draws.
-    pub fn build(&mut self, at: [f64; 3], finest: usize, there: &HashSet<(i32, i32)>) {
+    /// Lays out the land about `at` in the colours of `palette`. `there` are the chunks the game
+    /// itself draws.
+    pub fn build(&mut self, at: [f64; 3], finest: usize, there: &HashSet<(i32, i32)>, palette: &Palette) {
         let mid = [at[0], at[2]].map(|v| (v / f64::from(GAP)).floor() as i32);
         // Forgets what is far behind.
         if self.spots.len() > 14_000 {
@@ -458,7 +488,7 @@ impl Far {
                 if parts[n as usize] || !split(x >> 1, z >> 1) {
                     continue;
                 }
-                cell(&mut mesh, &grid, [i, j], size, top, flat, &split, there, edge, self.origin);
+                cell(&mut mesh, &grid, palette, [i, j], size, top, flat, &split, there, edge, self.origin);
             }
             parted = Some((grid, parts));
         }
@@ -468,7 +498,7 @@ impl Far {
     /// The drawn land as the pipeline takes it, seen from `eye`.
     pub fn vertices(&self, eye: [f64; 3]) -> Vec<u8> {
         let off: [f32; 3] = std::array::from_fn(|i| (self.origin[i] - eye[i]) as f32);
-        let mut out = Vec::with_capacity(self.mesh.len() * 24);
+        let mut out = Vec::with_capacity(self.mesh.len() * CORNER);
         for c in &self.mesh {
             for i in 0..3 {
                 out.extend_from_slice(&(c.at[i] + off[i]).to_le_bytes());
@@ -476,6 +506,7 @@ impl Far {
             out.extend_from_slice(&c.wet[0].to_le_bytes());
             out.extend_from_slice(&c.wet[1].to_le_bytes());
             out.extend_from_slice(&c.color);
+            out.extend_from_slice(&c.leaf);
         }
         out
     }
@@ -486,6 +517,7 @@ impl Far {
 fn cell(
     mesh: &mut Vec<Corner>,
     grid: &Grid,
+    palette: &Palette,
     [i, j]: [i32; 2],
     size: usize,
     top: bool,
@@ -507,7 +539,8 @@ fn cell(
         let sun = (n[0] * 0.46 + 0.80 + n[2] * 0.38) / long;
         // Blocks are as bright as each other on top. This much is left of the shape from afar.
         let light = 0.76 + 0.30 * sun.clamp(0.0, 1.0);
-        let (_, color, mut trees) = COVERS[usize::from(s.cover).min(COVERS.len() - 1)];
+        let Cover { mut trees, kind, .. } = COVERS[usize::from(s.cover).min(COVERS.len() - 1)];
+        let [color, leaf] = palette.cover(s.cover).map(|c| c.map(|v| v * light));
         if s.cover == END && (0..9).any(|k| grid.spot(i + k % 3 - 1, j + k / 3 - 1).is_none()) {
             // A shore, for the shader to make a ragged one of.
             trees = 100;
@@ -516,9 +549,11 @@ fn cell(
         }
         Some(Point {
             y: f32::from(s.height),
-            color: rgb(color).map(|c| c * light),
+            color,
+            leaf,
             trees: f32::from(trees) / 100.0,
-            water: (s.water != NONE).then(|| (f32::from(s.water) - 0.1, rgb(SEAS[usize::from(s.sea).min(SEAS.len() - 1)].1))),
+            kind,
+            water: (s.water != NONE).then(|| (f32::from(s.water) - 0.1, palette.sea(s.sea))),
         })
     };
     // On a side it shares with a coarser cell the land runs straight, as it does there.
@@ -553,10 +588,11 @@ fn cell(
     let places = [[0, 0], [0, 1], [1, 1], [1, 0]].map(|[p, q]| [x + p * gap, z + q * gap]);
     let points = [a, b, c, d];
     let level = points.iter().filter_map(|p| p.water).map(|w| w.0).fold(DRY, f32::max);
-    let mut put = |heights: [f32; 4], wet: f32, colors: [[f32; 3]; 4], alphas: [f32; 4]| {
+    // Each corner with two colours and the number that goes with either.
+    let mut put = |heights: [f32; 4], wet: f32, colors: [[(Color, f32); 2]; 4]| {
         for k in 0..4 {
             let [px, pz] = places[k];
-            let color = colors[k].map(|c| c.clamp(0.0, 255.0) as u8);
+            let [color, leaf] = colors[k].map(|([r, g, b], a)| [r, g, b, a * 255.0].map(|c| c.clamp(0.0, 255.0) as u8));
             mesh.push(Corner {
                 at: [
                     (f64::from(px) - origin[0]) as f32,
@@ -564,18 +600,19 @@ fn cell(
                     (f64::from(pz) - origin[2]) as f32,
                 ],
                 wet: [if flat && level <= DRY { FLAT } else { level - sunk(px, pz) }, wet],
-                color: [color[0], color[1], color[2], (alphas[k] * 255.0) as u8],
+                color,
+                leaf,
             });
         }
     };
     if points.iter().any(|p| p.y + OVER > level) {
         let end = grid.spot(i, j).is_some_and(|s| s.cover == END);
-        put(points.map(|p| p.y + OVER), if end { -1.0 } else { 0.0 }, points.map(|p| p.color), points.map(|p| p.trees));
+        put(points.map(|p| p.y + OVER), if end { -1.0 } else { 0.0 }, points.map(|p| [(p.color, p.trees), (p.leaf, p.kind)]));
     }
     if level > DRY {
         let any = points.iter().find_map(|p| p.water).map_or([0.0; 3], |w| w.1);
-        let depth = points.map(|p| ((level - p.y) / DEEP).clamp(0.0, 1.0));
-        put([level; 4], 1.0, points.map(|p| p.water.map_or(any, |w| w.1)), depth);
+        let depth = |p: Point| ((level - p.y) / DEEP).clamp(0.0, 1.0);
+        put([level; 4], 1.0, points.map(|p| [(p.water.map_or(any, |w| w.1), depth(p)), ([0.0; 3], 0.0)]));
     }
 }
 
@@ -603,7 +640,7 @@ mod tests {
         for tiles in [40, 90, 1000] {
             let at = [1234.0, -777.0];
             let mut far = told(at, [0.0; 2], tiles);
-            far.build([at[0], 200.0, at[1]], 0, &HashSet::new());
+            far.build([at[0], 200.0, at[1]], 0, &HashSet::new(), &Palette::default());
             let land: f64 = far.mesh.chunks(4).filter(|q| q[0].wet[1] == 0.0).map(area).sum();
             let wet: f64 = far.mesh.chunks(4).filter(|q| q[0].wet[1] > 0.0).map(area).sum();
             let whole = f64::from(RANGE * 2.0).powi(2);
@@ -631,7 +668,7 @@ mod tests {
     fn a_coarse_side_runs_straight_past_a_finer_one() {
         let at = [0.0, 0.0];
         let mut far = told(at, [0.0; 2], 1000);
-        far.build([0.0, 200.0, 0.0], 0, &HashSet::new());
+        far.build([0.0, 200.0, 0.0], 0, &HashSet::new(), &Palette::default());
         // Along the outer side of the finest land, each odd corner lies between its neighbours.
         let edge = f32::from((REACH * GAP) as i16);
         let mut row: Vec<_> = far.mesh.chunks(4).filter(|q| q[0].wet[1] == 0.0).flatten().filter(|c| c.at[0] == -edge && c.at[2].abs() < edge).map(|c| (c.at[2] as i32, c.at[1])).collect();
@@ -648,7 +685,7 @@ mod tests {
     fn it_makes_room_for_the_loaded_world() {
         let mut far = told([0.0; 2], [0.0; 2], 1000);
         let there: HashSet<_> = (-8..8).flat_map(|x| (-8..8).map(move |z| (x, z))).collect();
-        far.build([0.0, 100.0, 0.0], 0, &there);
+        far.build([0.0, 100.0, 0.0], 0, &there, &Palette::default());
         for q in far.mesh.chunks(4) {
             let mid = [0, 2].map(|i| (q[0].at[i] + q[2].at[i]) / 2.0);
             assert!(mid[0].abs() > 128.0 || mid[1].abs() > 128.0, "{mid:?}");
@@ -677,7 +714,7 @@ mod tests {
             for tile in wanted([x, 0.0], [33.5, 0.0], 0) {
                 far.take(tile, tile.spots().map(|(x, z)| Some(hills(x, z))));
             }
-            far.build([x, 90.0, 0.0], 0, &HashSet::new());
+            far.build([x, 90.0, 0.0], 0, &HashSet::new(), &Palette::default());
             x += 670.0;
         }
         assert!(far.spots.len() < 20_000, "{}", far.spots.len());
@@ -688,7 +725,7 @@ mod tests {
 
     #[test]
     fn every_place_has_its_look() {
-        let name = |biome, on| COVERS[usize::from(dressed(biome, on))].0;
+        let name = |biome, on| COVERS[usize::from(dressed(biome, on))].name;
         assert_eq!(name("plains", None), "plains");
         assert_eq!(name("dark_forest", None), "dark");
         assert_eq!(name("old_growth_pine_taiga", Some(cover("podzol"))), "podzol");
@@ -711,7 +748,7 @@ mod tests {
             for tile in wanted([0.0; 2], [0.0; 2], 0) {
                 far.take(tile, tile.spots().map(|(x, z)| Some(if flat { Spot { height: -61, water: NONE, ..hills(x, z) } } else { hills(x, z) })));
             }
-            far.build([0.0, 100.0, 0.0], 0, &HashSet::new());
+            far.build([0.0, 100.0, 0.0], 0, &HashSet::new(), &Palette::default());
             assert!(far.mesh.iter().filter(|c| c.wet[1] == 0.0).all(|c| c.color[3] == trees && (c.wet[0] == FLAT) == flat));
         }
     }
@@ -726,7 +763,7 @@ mod tests {
         for tile in wanted([0.0; 2], [0.0; 2], 0) {
             far.take(tile, tile.spots().map(|(x, z)| island(x, z)));
         }
-        far.build([0.0, 100.0, 0.0], 0, &HashSet::new());
+        far.build([0.0, 100.0, 0.0], 0, &HashSet::new(), &Palette::default());
         assert_eq!(far.mesh.len() / 4, 36);
         for c in &far.mesh {
             let out = c.at[0].abs().max(c.at[2].abs()) as i32 / GAP;
@@ -737,9 +774,14 @@ mod tests {
     #[test]
     fn the_bytes_are_what_the_pipeline_takes() {
         let mut far = told([5.0e6, 0.0], [0.0; 2], 60);
-        far.build([5.0e6, 100.0, 0.0], 0, &HashSet::new());
+        far.build([5.0e6, 100.0, 0.0], 0, &HashSet::new(), &Palette::default());
         let bytes = far.vertices([5.0e6, 100.0, 0.0]);
-        assert_eq!(bytes.len(), far.mesh.len() * 24);
+        assert_eq!(bytes.len(), far.mesh.len() * CORNER);
+        // Of grassy land with trees: its colours come last, the kind of land behind the leaves.
+        let n = far.mesh.iter().position(|c| c.wet[1] == 0.0).unwrap();
+        let (land, own) = (far.mesh[n], &bytes[n * CORNER..][..CORNER]);
+        assert_eq!((&own[20..24], &own[24..]), (&land.color[..], &land.leaf[..]));
+        assert_eq!((land.color[3], land.leaf[3]), (158, 127));
         let x = f32::from_le_bytes(bytes[..4].try_into().unwrap());
         assert!(x.abs() < RANGE * 1.2, "seen from the eye, not from the middle of the world: {x}");
     }

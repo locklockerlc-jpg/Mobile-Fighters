@@ -2,6 +2,10 @@
 
 What is new in each version, newest first.
 
+## 2.0.2 (25 December 2026)
+
+- The far land you see at high speed now takes its colours from your own game, so it matches your texture pack.
+
 ## 2.0.1 (25 December 2026)
 
 - **New icon:** the F-22 fights its way through a thunderstorm.

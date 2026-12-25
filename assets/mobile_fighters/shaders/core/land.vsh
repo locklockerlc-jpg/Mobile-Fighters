@@ -7,10 +7,12 @@
 layout(location = 0) in vec3 Position;
 layout(location = 1) in vec2 UV0;
 layout(location = 2) in vec4 Color;
+layout(location = 3) in vec4 Leaf;
 
 layout(location = 0) out vec3 away;
 layout(location = 1) out vec2 wet;
 layout(location = 2) out vec4 cover;
+layout(location = 3) out vec4 crown;
 
 void main() {
     vec4 at = ProjMat * ModelViewMat * vec4(Position, 1.0);
@@ -24,4 +26,5 @@ void main() {
     away = Position;
     wet = UV0;
     cover = Color;
+    crown = Leaf;
 }

@@ -6,7 +6,7 @@
 
 ### Fly an F-22 Raptor in Minecraft, on your phone.
 
-[![Version 2.0.1](https://img.shields.io/badge/version-2.0.1-2fb7ff?style=for-the-badge)](CHANGELOG.md)
+[![Version 2.0.2](https://img.shields.io/badge/version-2.0.2-2fb7ff?style=for-the-badge)](CHANGELOG.md)
 ![Minecraft 26.3](https://img.shields.io/badge/minecraft-26.3-3f8f3a?style=for-the-badge)
 ![Made for Starling](https://img.shields.io/badge/made_for-Starling-8a4bd6?style=for-the-badge)
 [![Tests](https://img.shields.io/github/actions/workflow/status/locklockerlc-jpg/Mobile-Fighters/check.yml?branch=main&style=for-the-badge&label=tests)](https://github.com/locklockerlc-jpg/Mobile-Fighters/actions/workflows/check.yml)

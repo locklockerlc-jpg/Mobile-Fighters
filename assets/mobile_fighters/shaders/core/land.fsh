@@ -6,12 +6,21 @@
 
 // The land that has yet to come, as blocks. The mesh gives its rough shape. Where a block is wide
 // enough to be made out, the look goes on from the mesh through blocks and trees until it meets one.
+// The colours of the land come with it: they are those of this game's own blocks.
 
 layout(location = 0) in vec3 away;
 layout(location = 1) in vec2 wet;
 layout(location = 2) in vec4 cover;
+layout(location = 3) in vec4 crown;
 
 layout(location = 0) out vec4 fragColor;
+
+// What lies under grass, what lies under that, and what trees stand on.
+layout(std140) uniform LandColors {
+    vec4 Soil;
+    vec4 Rock;
+    vec4 Trunk;
+};
 
 // As far as `OVER` in land.rs.
 const float OVER = 2.0;
@@ -43,21 +52,10 @@ vec2 box(vec3 from, vec3 per, vec3 low, vec3 high) {
     return vec2(at, at == near.y ? 2.0 : at == near.x ? 0.0 : 1.0);
 }
 
-// The leaves over ground of a colour.
-vec3 leaves(vec3 c) {
-    if (c.r > c.g * 1.15) {
-        // Cherries and autumn woods have the colour of their ground, tall spruces do not.
-        return c.b < c.r * 0.6 && c.g > c.r * 0.7 ? vec3(0.21, 0.31, 0.19) : c * vec3(1.22, 1.04, 1.18);
-    }
-    return min(c.r, c.b) > 0.60 ? vec3(0.24, 0.36, 0.27) : c * vec3(0.60, 0.78, 0.55);
-}
-
 // The side of a block under a colour, as far down as it is, with so much soil on the rock.
 vec3 flank(vec3 c, float down, float soils) {
-    bool snow = c.b >= c.r && c.r > 0.60;
-    bool soil = snow || (c.g > c.r * 1.04 && c.b < c.r * 1.2) || (c.r > c.g * 1.15 && c.b < c.r * 0.6);
-    if (!soil) return c * 0.94;
-    return down < 0.30 ? c : down < soils ? vec3(0.47, 0.36, 0.25) : vec3(0.46);
+    if (crown.a < 0.25) return c * 0.94;
+    return down < 0.30 ? c : down < soils ? Soil.rgb : Rock.rgb;
 }
 
 void main() {
@@ -116,7 +114,8 @@ void main() {
 
         // From afar: tops and sides as they mix, and trees over them.
         float trees = end ? 0.0 : min(cover.a * 1.45, 1.0) * (1.0 - cliff);
-        vec3 leaf = leaves(c);
+        // Between the leaves of a crown there is shade.
+        vec3 leaf = crown.rgb * 0.85;
         float flat_ = length(look.xz) / max(-look.y, 0.02);
         float sides = (max(rise.x * look.x, 0.0) + max(rise.y * look.z, 0.0));
         sides = min(sides / (sides + max(-look.y, 0.02)), 0.6);
@@ -173,7 +172,7 @@ void main() {
 
             // The trees, from where the highest could be.
             if (trees > 0.01) {
-                bool dark = c.b > c.r * 0.9 && c.g > c.r * 1.02 || min(c.r, c.b) > 0.60;
+                bool pointed = crown.a > 0.75;
                 float begin = max((land + room + 9.0 - at.y) / down, 1.0 - far);
                 vec3 o = at + look * begin;
                 float row = floor(o.z / ROW);
@@ -197,8 +196,8 @@ void main() {
                             vec3 low = vec3(mid.x, tall, mid.y);
                             // A wide layer, a narrower one over and under it, and for spruces a tip.
                             vec2 wide_ = box(o, per, low - vec3(2.0, 2.0, 2.0), low + vec3(3.0, 0.0, 3.0));
-                            vec2 slim = box(o, per, low - vec3(1.0, 3.0, 1.0), low + vec3(2.0, dark ? 2.0 : 1.0, 2.0));
-                            vec2 tip = box(o, per, low, low + vec3(1.0, dark ? 4.0 : 2.0, 1.0));
+                            vec2 slim = box(o, per, low - vec3(1.0, 3.0, 1.0), low + vec3(2.0, pointed ? 2.0 : 1.0, 2.0));
+                            vec2 tip = box(o, per, low, low + vec3(1.0, pointed ? 4.0 : 2.0, 1.0));
                             vec2 stem = box(o, per, vec3(mid.x, foot, mid.y), low + vec3(1.0, -2.0, 1.0));
                             vec2 crown = slim.x < wide_.x ? slim : wide_;
                             crown = tip.x < crown.x ? tip : crown;
@@ -237,7 +236,7 @@ void main() {
                     side = best.y;
                     drowned = false;
                     bool snow = side > 1.5 && min(c.r, c.b) > 0.60;
-                    close = kind > 1.5 ? vec3(0.34, 0.26, 0.16) : snow ? bare : leaf * (0.74 + 0.52 * own) * bright;
+                    close = kind > 1.5 ? Trunk.rgb : snow ? bare : leaf * (0.74 + 0.52 * own) * bright;
                 }
             }
             if (drowned) discard;

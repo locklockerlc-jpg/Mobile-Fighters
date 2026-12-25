@@ -7,6 +7,7 @@ mod aim;
 mod arms;
 mod brush;
 mod camera;
+mod colors;
 mod effects;
 mod feel;
 mod hitbox;
@@ -602,6 +603,9 @@ struct ClientState {
     /// last in the picture.
     far: land::Far,
     there: HashMap<(i32, i32), u32>,
+    /// Its colours, and which load of the game's pictures and which world they were taken from.
+    palette: colors::Palette,
+    painted: Option<(u64, LevelRef)>,
 }
 
 /// The pilot's own jet as this client flies it: nothing it does waits for the server.
@@ -802,6 +806,8 @@ impl Default for ClientState {
             trails: HashMap::new(),
             far: land::Far::default(),
             there: HashMap::new(),
+            palette: colors::Palette::default(),
+            painted: None,
         }
     }
 }
@@ -1270,6 +1276,8 @@ struct Mod {
     cues: Arc<Mutex<Vec<Cue>>>,
     puffs: OnceLock<Puffs>,
     looks: Mutex<looks::Looks>,
+    /// The biomes' tints, while the game is asked for them.
+    tints: Mutex<colors::Tints>,
     /// The land as this frame draws it.
     ground: Mutex<Option<PreparedWorldDraw>>,
     scene: Mutex<show::Show>,
@@ -1447,6 +1455,25 @@ impl Mod {
         }
     }
 
+    /// Asks the game what the land is coloured like: once in each world, and again when it has
+    /// loaded its pictures anew.
+    fn dye(&self, host: &mut dyn ClientHost) {
+        let made = {
+            let c = lock(&self.client);
+            let made = c.world.filter(|_| c.riding.is_some()).map(|w| (host.block_sprites_version(), w));
+            if made.is_none() || made == c.painted {
+                return;
+            }
+            made
+        };
+        // The game tells of each biome through `biome_colors`. It draws nothing anew for that.
+        host.refresh_biome_colors();
+        let tints = std::mem::take(&mut *lock(&self.tints));
+        let palette = colors::Palette::of(host, &tints);
+        let mut c = lock(&self.client);
+        (c.palette, c.painted) = (palette, made);
+    }
+
     /// Lays out the land beyond the loaded world, once a tick.
     fn lay(&self, host: &dyn ClientHost) {
         let mut c = lock(&self.client);
@@ -1471,7 +1498,7 @@ impl Mod {
         let there = c.there.keys().copied().collect();
         let at = own.pilot.shown();
         let above = at[1] - c.far.height(at[0], at[2]).unwrap_or(64.0);
-        c.far.build(at, land::finest(above), &there);
+        c.far.build(at, land::finest(above), &there, &c.palette);
     }
 
     /// Brings everyone under a parachute down softly, and packs it when they land, or fly off.
@@ -2514,6 +2541,12 @@ impl Hooks for Mod {
         self.look_up(host.render_assets());
     }
 
+    /// Every biome's tints as the game has them. They are only read.
+    fn biome_colors(&self, _: &dyn ClientHost, event: &mut BiomeColorsEvent<'_>) {
+        let name = event.biome.strip_prefix("minecraft:").unwrap_or(event.biome);
+        lock(&self.tints).insert(name.to_owned(), *event.colors);
+    }
+
     /// The far land goes in with the game's own.
     fn prepare_render_buffers(&self, _: &dyn ClientHost, event: &mut PrepareRenderBuffersEvent<'_>) {
         *lock(&self.ground) = None;
@@ -2529,11 +2562,12 @@ impl Hooks for Mod {
         if c.far.is_empty() || !c.lands {
             return;
         }
-        let bytes = c.far.vertices(event.view.camera_position());
+        let (bytes, under) = (c.far.vertices(event.view.camera_position()), c.palette.under());
         drop(c);
-        let n = (bytes.len() / 24) as u32;
+        let n = (bytes.len() / land::CORNER) as u32;
         let stage = RenderLevelStage::AfterOpaqueBlocks;
-        *lock(&self.ground) = event.context.draw_vertices(stage, pipeline, &[&bytes], None, MeshDraw::vertices(0..n), &DrawBindings::EMPTY).ok();
+        let colors = DrawBindings::new().inline_uniform(looks::COLORS, &under);
+        *lock(&self.ground) = event.context.draw_vertices(stage, pipeline, &[&bytes], None, MeshDraw::vertices(0..n), &colors).ok();
     }
 
     fn render_level_stage(&self, _: &dyn ClientHost, event: &mut RenderLevelStageEvent<'_>) {
@@ -2658,6 +2692,7 @@ impl Hooks for Mod {
         };
         lock(&self.cues).extend(cues);
         self.keep(host);
+        self.dye(host);
         self.lay(host);
         self.show(host);
         self.dress(host);
