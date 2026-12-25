@@ -83,8 +83,9 @@ struct Wake {
     knots: VecDeque<Knot>,
     seen: f64,
     /// As it was in the last frame.
-    speed: f64,
     grounded: bool,
+    /// Ticks it has been slower than sound.
+    under: f64,
     /// What is left of a round, a puff of spray and one of damage till the next.
     round: f64,
     spray: f64,
@@ -207,8 +208,11 @@ impl Show {
         let speed = j.speed();
         let new = !self.wakes.contains_key(&j.id);
         let wake = self.wakes.entry(j.id).or_default();
-        let (was, landed) = (wake.speed, j.grounded && !wake.grounded);
-        (wake.speed, wake.grounded, wake.seen) = (speed, j.grounded, time);
+        let landed = j.grounded && !wake.grounded;
+        // A dive pulled out of slows it for a moment, and breaks no barrier after.
+        let breaks = speed >= SOUND && wake.under > 12.0;
+        wake.under = if speed < SOUND { wake.under + dt } else { 0.0 };
+        (wake.grounded, wake.seen) = (j.grounded, time);
         let pulls = smooth(j.pull.abs().into(), 1.6, 5.5) * smooth(speed, 0.9, 1.8);
         let sonic = (-((speed - SOUND) / 1.5).powi(2)).exp();
         let vapour = if j.gear { 0.0 } else { (pulls.max(sonic * 0.8).max(smooth(speed, 9.0, 26.0) * 0.42)) as f32 };
@@ -236,13 +240,12 @@ impl Show {
         let spray = if wash { steps(&mut wake.spray, speed * dt, 5.0) } else { 0 };
         let hurt = if j.damage > 45.0 { steps(&mut wake.hurt, dt, 0.7) } else { 0 };
 
-        if was < SOUND && speed >= SOUND {
-            // Through the sound barrier: a ring of white runs out behind it.
+        if breaks {
+            // Through the sound barrier: a ring of white runs out behind it. One alone: two would
+            // lie in each other like the skins of an onion.
             let (u, v) = (j.way([1.0, 0.0, 0.0]), j.way([0.0, 1.0, 0.0]));
             let at = j.on([0.0, AXIS, -1.0]);
-            for (life, size, a) in [(13.0, [3.0, 34.0], 0.95), (19.0, [2.0, 24.0], 0.55)] {
-                self.rings.push(Ring { at: add(at, j.go, 0.6), u, v, born: time, life, size, tint: [1.0, 1.0, 1.0, a] });
-            }
+            self.rings.push(Ring { at: add(at, j.go, 0.6), u, v, born: time, life: 12.0, size: [3.0, 34.0], tint: [1.0, 1.0, 1.0, 0.7] });
             let flash = Puff { kind: Kind::Glow, at: add(at, j.go, 0.8), go: j.go, drag: 0.0, rise: 0.0, born: time, life: 5.0, size: [12.0, 20.0], tint: [0.9, 0.95, 1.0, 0.75], seed: 0, spin: 0.0 };
             self.puff(flash);
         }
@@ -381,8 +384,8 @@ impl Show {
             let far = long(sub(s.at, b.eye));
             let least = far * 0.012;
             if s.flare {
-                b.dot(Kind::Glow, 3, s.at, (2.6f64).max(least * 2.0), 0.0, [1.0, 0.82, 0.55, 0.9]);
-                b.dot(Kind::Spark, 3, s.at, (1.7f64).max(least * 2.0), time as f32 * 0.7, [1.0, 0.97, 0.9, 1.0]);
+                b.dot(Kind::Glow, 3, s.at, (1.5f64).max(least * 2.0), 0.0, [1.0, 0.72, 0.42, 0.5]);
+                b.dot(Kind::Spark, 3, s.at, (0.95f64).max(least * 1.6), time as f32 * 0.7, [1.0, 0.95, 0.82, 1.0]);
             } else {
                 let way = unit(s.go, [0.0, 0.0, 1.0]);
                 b.beam(Kind::Flame, 4, add(s.at, way, -1.0), add(s.at, way, -4.2), [0.24, 0.24], [[1.0, 0.0, 0.0, 1.0]; 2]);
@@ -709,14 +712,20 @@ mod tests {
         let mut s = Show::default();
         let mut most = 0;
         for n in 0..40 {
-            s.step(f64::from(n) * 0.5, &[jet(f64::from(n) * 8.0, 16.0 + f64::from(n) * 0.1)], &[]);
+            s.step(f64::from(n) * 0.5, &[jet(f64::from(n) * 8.0, 14.0 + f64::from(n) * 0.1)], &[]);
             most = most.max(s.rings.len());
         }
-        assert_eq!(most, 2);
+        assert_eq!(most, 1);
+        // Slowed for a third of a second as it is held out of a dive, and on again.
+        s.rings.clear();
+        for n in 0..40 {
+            s.step(20.0 + f64::from(n) * 0.5, &[jet(320.0 + f64::from(n) * 8.0, if n < 14 { 12.0 } else { 33.0 })], &[]);
+        }
+        assert!(s.rings.is_empty(), "no second bang for that");
         s.blast([0.0, 80.0, 0.0], [0.0; 3], 1.0);
         let lit = s.puffs.len();
         assert!((100..PUFFS).contains(&lit), "{lit}");
-        for n in 40..760 {
+        for n in 80..800 {
             s.step(f64::from(n) * 0.5, &[], &[]);
         }
         assert!(s.puffs.is_empty() && s.rings.is_empty() && s.wakes.is_empty());

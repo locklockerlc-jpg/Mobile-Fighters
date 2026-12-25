@@ -20,7 +20,7 @@ pub const SIDE: i32 = 8;
 pub const NONE: i16 = i16::MIN;
 
 /// What the land is covered with: its colour, and how thick trees stand on it, in hundredths.
-const COVERS: [(&str, u32, u8); 27] = [
+const COVERS: [(&str, u32, u8); 28] = [
     ("plains", 0x5A7638, 5),
     ("forest", 0x466F34, 62),
     ("birch", 0x4F6C3B, 62),
@@ -48,9 +48,12 @@ const COVERS: [(&str, u32, u8); 27] = [
     ("hills", 0x4F694F, 10),
     ("dirt", 0x7A5A3E, 0),
     ("mud", 0x3C393C, 20),
+    ("end stone", 0xDBDE9E, 0),
 ];
+/// The one of the End's islands. They end in the air, and there are no trees to count on them.
+const END: u8 = 27;
 /// Water by where it is.
-const SEAS: [(&str, u32); 7] = [
+const SEAS: [(&str, u32); 8] = [
     ("", 0x2A4F98),
     ("cold", 0x293F92),
     ("frozen", 0x5E7FB8),
@@ -58,6 +61,7 @@ const SEAS: [(&str, u32); 7] = [
     ("warm", 0x2C8FA2),
     ("swamp", 0x3C5143),
     ("mangrove", 0x285449),
+    ("ice", 0x86AAEE),
 ];
 
 fn cover(name: &str) -> u8 {
@@ -87,7 +91,7 @@ impl Blocks {
             ("packed_ice", "ice"), ("ice", "ice"), ("dirt", "dirt"), ("clay", "gravel"), ("terracotta", "terracotta"),
             ("white_terracotta", "calcite"), ("orange_terracotta", "terracotta"), ("yellow_terracotta", "terracotta"),
             ("red_terracotta", "terracotta"), ("brown_terracotta", "terracotta"), ("light_gray_terracotta", "terracotta"),
-            ("podzol", "podzol"), ("coarse_dirt", "dirt"),
+            ("podzol", "podzol"), ("coarse_dirt", "dirt"), ("end_stone", "end stone"),
         ];
         Self(named.iter().filter_map(|(block, name)| Some((key(block)?, cover(name)))).collect())
     }
@@ -141,6 +145,10 @@ fn dressed(biome: &str, on: Option<u8>) -> u8 {
 
 fn sea(biome: &str) -> u8 {
     let place = |name: &str| SEAS.iter().position(|s| s.0 == name).unwrap_or(0) as u8;
+    // Rivers and lakes freeze over, the frozen seas only in part.
+    if (biome.contains("snowy") || biome.contains("ice_spikes") || biome.contains("frozen")) && !biome.contains("ocean") {
+        return place("ice");
+    }
     // "lukewarm" before the "warm" in it.
     ["mangrove", "swamp", "frozen", "cold", "lukewarm", "warm"].into_iter().find(|n| biome.contains(n)).map_or(0, place)
 }
@@ -271,11 +279,13 @@ impl<L: Copy + Eq + Hash + Send + 'static> Survey<L> {
     }
 }
 
-/// One corner of the drawn land: where it is from [`Far::origin`], on the ground, and its colour.
+/// One corner of the drawn land: where it is from [`Far::origin`], how high water stands there and
+/// whether it is that water, and its colour. The last of the colour is how thick the trees stand,
+/// or how deep the water is. The blocks of it are made by the shader.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Corner {
     pub at: [f32; 3],
-    pub ground: [f32; 2],
+    pub wet: [f32; 2],
     pub color: [u8; 4],
 }
 
@@ -314,20 +324,33 @@ fn rgb(c: u32) -> [f32; 3] {
 
 /// How deep under the loaded world the coarse land lies, to be seen only where that has holes.
 const UNDER: f32 = 14.0;
+/// How far over the land its picture is laid, so that no block of a shore lies under the water. The
+/// shader takes it off again.
+pub const OVER: f32 = 2.0;
+/// Water as deep as this looks as deep as any.
+const DEEP: f32 = 12.0;
+/// Where no water is, and where the land is dead flat, too.
+const DRY: f32 = -9000.0;
+const FLAT: f32 = -9500.0;
 
 /// The spots of one size about the jet, with one to spare on each side.
 struct Grid {
     /// The first cell's place, in cells.
     from: [i32; 2],
-    spots: Vec<Option<Spot>>,
+    /// What is known of each: that there is no land is something to know, too.
+    spots: Vec<Option<Option<Spot>>>,
 }
 
 const CELLS: i32 = REACH * 2;
 const ROW: i32 = CELLS + 3;
 
 impl Grid {
-    fn spot(&self, i: i32, j: i32) -> Option<Spot> {
+    fn told(&self, i: i32, j: i32) -> Option<Option<Spot>> {
         self.spots[((j + 1) * ROW + i + 1) as usize]
+    }
+
+    fn spot(&self, i: i32, j: i32) -> Option<Spot> {
+        self.told(i, j).flatten()
     }
 }
 
@@ -378,7 +401,7 @@ impl Far {
         let from = mid.map(|m| ((m >> (size + 1)) << 1) - REACH);
         let spots = (0..ROW * ROW).map(|n| {
             let (i, j) = (n % ROW - 1, n / ROW - 1);
-            self.spots.get(&((from[0] + i) << size, (from[1] + j) << size)).copied().flatten()
+            self.spots.get(&((from[0] + i) << size, (from[1] + j) << size)).copied()
         });
         Grid { from, spots: spots.collect() }
     }
@@ -396,6 +419,10 @@ impl Far {
             });
         }
         self.origin = [f64::from(mid[0] * GAP), 0.0, f64::from(mid[1] * GAP)];
+        // A flat world has no trees, and not a block that stands out.
+        let mut heights = self.spots.values().flatten().map(|s| s.height);
+        let first = heights.next();
+        let flat = self.spots.len() > 60 && heights.all(|h| Some(h) == first);
         let mut mesh = std::mem::take(&mut self.mesh);
         mesh.clear();
         let edge = there.iter().fold([i32::MAX, i32::MAX, i32::MIN, i32::MIN], |e, c| {
@@ -421,7 +448,7 @@ impl Far {
                     let (x, z) = ((grid.from[0] + i) * 2 - f.from[0], (grid.from[1] + j) * 2 - f.from[1]);
                     (0..CELLS).contains(&x)
                         && (0..CELLS).contains(&z)
-                        && (0..9).all(|k| f.spot(x + k % 3, z + k / 3).is_some())
+                        && (0..9).all(|k| f.told(x + k % 3, z + k / 3).is_some())
                 })
                 .collect();
             let top = parted.is_none();
@@ -431,7 +458,7 @@ impl Far {
                 if parts[n as usize] || !split(x >> 1, z >> 1) {
                     continue;
                 }
-                cell(&mut mesh, &grid, [i, j], size, top, &split, there, edge, self.origin);
+                cell(&mut mesh, &grid, [i, j], size, top, flat, &split, there, edge, self.origin);
             }
             parted = Some((grid, parts));
         }
@@ -446,8 +473,8 @@ impl Far {
             for i in 0..3 {
                 out.extend_from_slice(&(c.at[i] + off[i]).to_le_bytes());
             }
-            out.extend_from_slice(&c.ground[0].to_le_bytes());
-            out.extend_from_slice(&c.ground[1].to_le_bytes());
+            out.extend_from_slice(&c.wet[0].to_le_bytes());
+            out.extend_from_slice(&c.wet[1].to_le_bytes());
             out.extend_from_slice(&c.color);
         }
         out
@@ -462,6 +489,7 @@ fn cell(
     [i, j]: [i32; 2],
     size: usize,
     top: bool,
+    flat: bool,
     split: &dyn Fn(i32, i32) -> bool,
     there: &HashSet<(i32, i32)>,
     edge: [i32; 4],
@@ -477,8 +505,15 @@ fn cell(
         let n = [-dx * 1.7, 1.0, -dz * 1.7];
         let long = (n[0] * n[0] + 1.0 + n[2] * n[2]).sqrt();
         let sun = (n[0] * 0.46 + 0.80 + n[2] * 0.38) / long;
-        let light = 0.50 + 0.62 * sun.clamp(0.0, 1.0);
-        let (_, color, trees) = COVERS[usize::from(s.cover).min(COVERS.len() - 1)];
+        // Blocks are as bright as each other on top. This much is left of the shape from afar.
+        let light = 0.76 + 0.30 * sun.clamp(0.0, 1.0);
+        let (_, color, mut trees) = COVERS[usize::from(s.cover).min(COVERS.len() - 1)];
+        if s.cover == END && (0..9).any(|k| grid.spot(i + k % 3 - 1, j + k / 3 - 1).is_none()) {
+            // A shore, for the shader to make a ragged one of.
+            trees = 100;
+        } else if flat {
+            trees = 0;
+        }
         Some(Point {
             y: f32::from(s.height),
             color: rgb(color).map(|c| c * light),
@@ -516,9 +551,9 @@ fn cell(
         if any { UNDER } else { 0.0 }
     };
     let places = [[0, 0], [0, 1], [1, 1], [1, 0]].map(|[p, q]| [x + p * gap, z + q * gap]);
-    let round = |v: i32| v.rem_euclid(4096);
-    let (gx, gz) = (round(x), round(z));
-    let mut put = |heights: [f32; 4], colors: [[f32; 3]; 4], alphas: [f32; 4]| {
+    let points = [a, b, c, d];
+    let level = points.iter().filter_map(|p| p.water).map(|w| w.0).fold(DRY, f32::max);
+    let mut put = |heights: [f32; 4], wet: f32, colors: [[f32; 3]; 4], alphas: [f32; 4]| {
         for k in 0..4 {
             let [px, pz] = places[k];
             let color = colors[k].map(|c| c.clamp(0.0, 255.0) as u8);
@@ -528,19 +563,19 @@ fn cell(
                     heights[k] - sunk(px, pz),
                     (f64::from(pz) - origin[2]) as f32,
                 ],
-                ground: [(gx + px - x) as f32, (gz + pz - z) as f32],
+                wet: [if flat && level <= DRY { FLAT } else { level - sunk(px, pz) }, wet],
                 color: [color[0], color[1], color[2], (alphas[k] * 255.0) as u8],
             });
         }
     };
-    let points = [a, b, c, d];
-    let level = points.iter().filter_map(|p| p.water).map(|w| w.0).fold(f32::NEG_INFINITY, f32::max);
-    if points.iter().any(|p| p.y > level) {
-        put(points.map(|p| p.y), points.map(|p| p.color), points.map(|p| p.trees * 0.5));
+    if points.iter().any(|p| p.y + OVER > level) {
+        let end = grid.spot(i, j).is_some_and(|s| s.cover == END);
+        put(points.map(|p| p.y + OVER), if end { -1.0 } else { 0.0 }, points.map(|p| p.color), points.map(|p| p.trees));
     }
-    if level > f32::NEG_INFINITY {
+    if level > DRY {
         let any = points.iter().find_map(|p| p.water).map_or([0.0; 3], |w| w.1);
-        put([level; 4], points.map(|p| p.water.map_or(any, |w| w.1)), [1.0; 4]);
+        let depth = points.map(|p| ((level - p.y) / DEEP).clamp(0.0, 1.0));
+        put([level; 4], 1.0, points.map(|p| p.water.map_or(any, |w| w.1)), depth);
     }
 }
 
@@ -569,8 +604,8 @@ mod tests {
             let at = [1234.0, -777.0];
             let mut far = told(at, [0.0; 2], tiles);
             far.build([at[0], 200.0, at[1]], 0, &HashSet::new());
-            let land: f64 = far.mesh.chunks(4).filter(|q| q[0].color[3] < 200).map(area).sum();
-            let wet: f64 = far.mesh.chunks(4).filter(|q| q[0].color[3] > 200).map(area).sum();
+            let land: f64 = far.mesh.chunks(4).filter(|q| q[0].wet[1] == 0.0).map(area).sum();
+            let wet: f64 = far.mesh.chunks(4).filter(|q| q[0].wet[1] > 0.0).map(area).sum();
             let whole = f64::from(RANGE * 2.0).powi(2);
             if tiles == 1000 {
                 assert!(land <= whole && land + wet >= whole, "{land} {wet} {whole}");
@@ -578,7 +613,7 @@ mod tests {
             }
             // Neighbours meet: every height at a place is the same, in every cell that has it.
             let mut seen: HashMap<(i32, i32), f32> = HashMap::new();
-            for q in far.mesh.chunks(4).filter(|q| q[0].color[3] < 200) {
+            for q in far.mesh.chunks(4).filter(|q| q[0].wet[1] == 0.0) {
                 for c in q {
                     let at = (c.at[0] as i32, c.at[2] as i32);
                     let y = *seen.entry(at).or_insert(c.at[1]);
@@ -599,7 +634,7 @@ mod tests {
         far.build([0.0, 200.0, 0.0], 0, &HashSet::new());
         // Along the outer side of the finest land, each odd corner lies between its neighbours.
         let edge = f32::from((REACH * GAP) as i16);
-        let mut row: Vec<_> = far.mesh.chunks(4).filter(|q| q[0].color[3] < 200).flatten().filter(|c| c.at[0] == -edge && c.at[2].abs() < edge).map(|c| (c.at[2] as i32, c.at[1])).collect();
+        let mut row: Vec<_> = far.mesh.chunks(4).filter(|q| q[0].wet[1] == 0.0).flatten().filter(|c| c.at[0] == -edge && c.at[2].abs() < edge).map(|c| (c.at[2] as i32, c.at[1])).collect();
         row.sort_by(|a, b| a.0.cmp(&b.0));
         row.dedup();
         let odd: Vec<_> = row.windows(3).filter(|w| (w[1].0 / GAP) % 2 != 0 && w[1].0 - w[0].0 == GAP && w[2].0 - w[1].0 == GAP).collect();
@@ -619,7 +654,7 @@ mod tests {
             assert!(mid[0].abs() > 128.0 || mid[1].abs() > 128.0, "{mid:?}");
         }
         let side = far.mesh.iter().find(|c| c.at[0] == 128.0 && c.at[2] == 0.0).unwrap();
-        assert!((side.at[1] + UNDER - f32::from(hills(4, 0).height)).abs() < 0.01);
+        assert!((side.at[1] - OVER + UNDER - f32::from(hills(4, 0).height)).abs() < 0.01);
     }
 
     #[test]
@@ -663,8 +698,40 @@ mod tests {
         assert_eq!(name("cherry_grove", None), "cherry");
         assert_eq!(name("jagged_peaks", Some(cover("stone"))), "snow");
         assert_eq!(name("some_mod_biome", None), "plains");
+        assert_eq!(name("end_highlands", Some(cover("end stone"))), "end stone");
         let water = |biome| SEAS[usize::from(sea(biome))].0;
-        assert_eq!([water("deep_lukewarm_ocean"), water("warm_ocean"), water("river"), water("frozen_river")], ["lukewarm", "warm", "", "frozen"]);
+        assert_eq!(["deep_lukewarm_ocean", "warm_ocean", "river", "deep_frozen_ocean"].map(water), ["lukewarm", "warm", "", "frozen"]);
+        assert_eq!(["frozen_river", "snowy_plains"].map(water), ["ice"; 2]);
+    }
+
+    #[test]
+    fn a_flat_world_has_no_trees_and_a_real_one_has() {
+        for (flat, trees) in [(true, 0), (false, 158)] {
+            let mut far = Far::default();
+            for tile in wanted([0.0; 2], [0.0; 2], 0) {
+                far.take(tile, tile.spots().map(|(x, z)| Some(if flat { Spot { height: -61, water: NONE, ..hills(x, z) } } else { hills(x, z) })));
+            }
+            far.build([0.0, 100.0, 0.0], 0, &HashSet::new());
+            assert!(far.mesh.iter().filter(|c| c.wet[1] == 0.0).all(|c| c.color[3] == trees && (c.wet[0] == FLAT) == flat));
+        }
+    }
+
+    #[test]
+    fn an_island_in_the_end_has_a_shore_and_no_water() {
+        assert_eq!(cover("end stone"), END);
+        let island = |x: i32, z: i32| {
+            (x.abs() <= 3 && z.abs() <= 3).then_some(Spot { height: 60, water: NONE, cover: END, sea: 0 })
+        };
+        let mut far = Far::default();
+        for tile in wanted([0.0; 2], [0.0; 2], 0) {
+            far.take(tile, tile.spots().map(|(x, z)| island(x, z)));
+        }
+        far.build([0.0, 100.0, 0.0], 0, &HashSet::new());
+        assert_eq!(far.mesh.len() / 4, 36);
+        for c in &far.mesh {
+            let out = c.at[0].abs().max(c.at[2].abs()) as i32 / GAP;
+            assert_eq!((c.wet[1], c.color[3]), (-1.0, if out == 3 { 255 } else { 0 }), "{c:?}");
+        }
     }
 
     #[test]

@@ -254,7 +254,7 @@ mod tests {
         fn water(&self, _: P) -> bool {
             false
         }
-        fn sky(&self) -> bool {
+        fn sky(&self, _: f64) -> bool {
             true
         }
     }

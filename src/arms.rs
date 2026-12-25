@@ -111,6 +111,17 @@ pub fn thrust(go: [f64; 3], age: u32) -> [f64; 3] {
     way.map(|v| v * if age < 40 { (speed + 0.35).max(4.5) } else { speed })
 }
 
+/// How the `n`th missile is thrown out of the bay, in the jet's own frame: to its sides by turns, where
+/// its pilot sees it go, and down. That much in its first tick, and less and less after.
+pub fn thrown(n: u8) -> [f64; 3] {
+    [if n % 2 == 0 { 0.8 } else { -0.8 }, -0.42, 0.0]
+}
+
+/// What is left of that a tick later.
+pub fn eases(kick: [f64; 3]) -> [f64; 3] {
+    kick.map(|v| v * 0.8)
+}
+
 /// How fast a missile leaves a jet that goes at `speed`.
 pub fn leaves(speed: f64) -> f64 {
     speed + 1.6
@@ -122,15 +133,21 @@ pub fn leaves(speed: f64) -> f64 {
 pub struct Dart {
     pub id: u32,
     pub at: [f64; 3],
-    /// Where it goes in the tick to come.
+    /// Its flight, and what the bay's throw still adds to that.
     pub go: [f64; 3],
+    kick: [f64; 3],
     pub age: u32,
     mark: Option<[f64; 3]>,
 }
 
 impl Dart {
-    pub fn new(id: u32, at: [f64; 3], go: [f64; 3], mark: Option<[f64; 3]>) -> Self {
-        Self { id, at, go, age: 0, mark }
+    pub fn new(id: u32, at: [f64; 3], go: [f64; 3], kick: [f64; 3], mark: Option<[f64; 3]>) -> Self {
+        Self { id, at, go, kick, age: 0, mark }
+    }
+
+    /// Where it is so much of a tick on.
+    pub fn after(&self, partial: f64) -> [f64; 3] {
+        std::array::from_fn(|i| self.at[i] + (self.go[i] + self.kick[i]) * partial)
     }
 
     /// A tick on, with what the seeker is on where it is now. False when it has got there or is
@@ -142,8 +159,10 @@ impl Dart {
             // Not what it was turned to since.
             *m = new;
         }
-        let there = self.mark.is_some_and(|m| passes(self.at, self.go, m).1 < NEAR);
-        self.at = std::array::from_fn(|i| self.at[i] + self.go[i]);
+        let next = self.after(1.0);
+        let by = std::array::from_fn(|i| next[i] - self.at[i]);
+        let there = self.mark.is_some_and(|m| passes(self.at, by, m).1 < NEAR);
+        (self.at, self.kick) = (next, eases(self.kick));
         self.age += 1;
         self.go = thrust(self.go, self.age);
         if let Some(m) = self.mark.filter(|_| self.age > 2) {
@@ -208,15 +227,16 @@ mod tests {
     #[test]
     fn the_pilots_own_missile_leaves_at_once_and_goes_where_the_seeker_says() {
         // Ahead of a jet at full speed from its first tick on.
-        let mut d = Dart::new(1, [0.0; 3], [0.0, 0.0, leaves(33.5)], None);
+        let mut d = Dart::new(1, [0.0; 3], [0.0, 0.0, leaves(33.5)], thrown(1), None);
         for tick in 1..BURNS {
             assert!(d.fly(Some([500.0, 0.0, 0.0])), "it goes straight on without a lock");
-            assert!(d.at[2] > 33.5 * f64::from(tick) && d.at[0] == 0.0);
+            assert!(d.at[2] > 33.5 * f64::from(tick) && d.at[0] < 0.0);
         }
+        assert!((3.0..4.5).contains(&-d.at[0]) && (-3.0..-1.0).contains(&d.at[1]), "clear of the jet and no more: {:?}", d.at);
         assert!(!d.fly(None), "it burns out");
         // After something that crosses, and not after what the seeker is turned to next.
         let mut mark = [60.0, 10.0, 160.0];
-        let mut d = Dart::new(2, [0.0; 3], [0.0, 0.0, leaves(3.0)], Some(mark));
+        let mut d = Dart::new(2, [0.0; 3], [0.0, 0.0, leaves(3.0)], thrown(2), Some(mark));
         let mut ticks = 0;
         while d.fly(Some(if ticks < 12 { mark } else { [-500.0, 0.0, 0.0] })) {
             if ticks < 12 {

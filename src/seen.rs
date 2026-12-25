@@ -4,14 +4,24 @@ use super::pilot::{Land, P};
 use mod_api::*;
 use std::ops::ControlFlow;
 
+/// Over it the Nether has a sky too.
+pub const NETHER_ROOF: f64 = 128.0;
+
 pub struct Seen<'a> {
     host: &'a dyn ClientHost,
     level: LevelRef,
+    /// The far-off land as it is drawn, for where nothing better is known.
+    far: Option<&'a super::land::Far>,
 }
 
 impl<'a> Seen<'a> {
     pub fn new(host: &'a dyn ClientHost, level: LevelRef) -> Self {
-        Self { host, level }
+        Self { host, level, far: None }
+    }
+
+    /// The same, with the far-off land to go by where nothing better is known.
+    pub fn over(self, far: &'a super::land::Far) -> Self {
+        Self { far: Some(far), ..self }
     }
 
     fn is_leaves(&self, block: [i32; 3]) -> bool {
@@ -92,12 +102,16 @@ impl Land for Seen<'_> {
         found
     }
 
+    fn guess(&self, x: f64, z: f64) -> Option<f64> {
+        self.far.and_then(|f| f.height(x, z))
+    }
+
     fn water(&self, at: P) -> bool {
         let block = self.level.block(self.host, at.map(|v| v.floor() as i32));
         block.and_then(|b| b.id(self.host)).is_some_and(|id| &*id == "minecraft:water")
     }
 
-    fn sky(&self) -> bool {
-        self.level.dimension() != DimensionKey::NETHER
+    fn sky(&self, high: f64) -> bool {
+        self.level.dimension() != DimensionKey::NETHER || high > NETHER_ROOF
     }
 }

@@ -324,6 +324,16 @@ pub fn button(out: &mut Vec<Shape>, b: &Button, held: bool, ready: bool, grown: 
     icon(out, b.icon, b.at, half * 0.62, fade * if ready { 1.0 } else { 0.4 });
 }
 
+/// How many are left, on a button's shoulder: the plate for the number, and where its top is.
+pub fn badge(out: &mut Vec<Shape>, b: &Button) -> [f32; 2] {
+    let half = b.half[0].min(b.half[1]);
+    let at = [b.at[0] + half * 0.72, b.at[1] - half * 0.70];
+    let mut p = Pen { out, at, half: (half * 0.32).max(5.6), fade: 1.0 };
+    p.disc([0.0, 0.0], 1.0, 0xF00C_1511);
+    p.ring([0.0, 0.0], 0.97, 0.12, AMBER);
+    [at[0] + 0.4, at[1] - 3.2]
+}
+
 /// The stick as a throttle: how far it is pushed, and what the engines give.
 pub fn throttle(out: &mut Vec<Shape>, b: &Button, stick: [f32; 2], thrust: f32, burner: bool, grown: f32) {
     let half = b.half[0].min(b.half[1]);
@@ -435,6 +445,15 @@ impl Word {
     pub fn new(text: impl Into<String>, at: [f32; 2], size: f32, color: u32, left: f32) -> Self {
         Self { text: text.into(), at, size, color, left }
     }
+}
+
+/// The first of some rows where words so wide and tall, with `x` in their middle, run over none of
+/// the buttons.
+pub fn free_row(buttons: &[Button], x: f32, [wide, tall]: [f32; 2], rows: [f32; 4]) -> f32 {
+    let free = |y: f32| {
+        buttons.iter().all(|b| (b.at[0] - x).abs() > b.half[0] + wide / 2.0 || (b.at[1] - y - tall / 2.0).abs() > b.half[1] + tall / 2.0)
+    };
+    rows.into_iter().find(|y| free(*y)).unwrap_or(rows[0])
 }
 
 /// What the instruments show.
@@ -703,6 +722,12 @@ impl Layout {
     /// Whether Attack and Use have buttons, or taps on the view do their work.
     pub fn aims(&self) -> bool {
         self.mode() == 0 || self.json.get("split_controls").yes(false)
+    }
+
+    /// Whether a tap on the open view is Use, and a finger that rests there Attack: where they
+    /// have no buttons, and in layouts brought along from other launchers.
+    pub fn gestures(&self) -> bool {
+        !self.aims() || self.json.get("crosshair_gestures").yes(false)
     }
 
     /// Whether the stick itself sends Sprint when pushed past its edge.
@@ -977,6 +1002,23 @@ mod tests {
         let (stick, buttons) = Layout::read(Some(text)).buttons(PHONE);
         assert!(stick.is_some());
         assert_eq!(buttons.iter().map(|b| b.icon).collect::<Vec<_>>(), [Icon::Cannon]);
+    }
+
+    #[test]
+    fn words_find_a_row_between_the_buttons() {
+        for [w, h] in [[520.0, 240.0], [585.0, 270.0], PHONE, [960.0, 443.0f32]] {
+            let (stick, mut buttons) = Layout::read(None).buttons([w, h]);
+            buttons.extend(stick);
+            let rows = [0.78, 0.86, 0.70, 0.62].map(|part| h * part);
+            // The longest of them, by the letters the game writes with.
+            let [wide, tall] = [250.0, 9.0];
+            let y = free_row(&buttons, w / 2.0, [wide, tall], rows);
+            for b in &buttons {
+                let over = (b.at[0] - w / 2.0).abs() < b.half[0] + wide / 2.0 && b.at[1] - b.half[1] < y + tall && y < b.at[1] + b.half[1];
+                assert!(!over, "{w} by {h}: the words at {y} run over {b:?}");
+            }
+            assert_eq!(free_row(&buttons, w / 2.0, [60.0, 9.0], rows), rows[0], "a short word stays where it was");
+        }
     }
 
     #[test]

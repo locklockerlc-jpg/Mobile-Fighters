@@ -1,9 +1,12 @@
 id = "mobile_fighters"
 name = "Mobile Fighters"
-version = "1.2.0"
-description = "Fly an F-22 Raptor with touch controls made for phones: missiles, flares, cannon, four cameras and three speed modes."
+version = "2.0.0"
+description = "Fly an F-22 Raptor with touch controls made for phones, at up to 670 blocks a second: missiles, flares, cannon, six cameras and two ways to steer."
 authors = ["looblca"]
 license = "MIT"
+license_url = "https://github.com/locklockerlc-jpg/Mobile-Fighters/blob/main/LICENSE"
+homepage = "https://github.com/locklockerlc-jpg/Mobile-Fighters"
+issues = "https://github.com/locklockerlc-jpg/Mobile-Fighters/issues"
 credits = "Inspired by SKY ACES by CobraCanaria8. Fan-made. Not connected to SKY ACES, Lockheed Martin or the US Air Force."
 side = "both"
 

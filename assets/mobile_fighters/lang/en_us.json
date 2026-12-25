@@ -34,6 +34,8 @@
   "mobile_fighters.smoke.yellow": "Yellow",
   "mobile_fighters.shakes.name": "Camera shake",
   "mobile_fighters.shakes.about": "The view shakes with explosions, the afterburner and great speed.",
+  "mobile_fighters.lands.name": "Draw land before it loads",
+  "mobile_fighters.lands.about": "A fast jet outruns the loading of the world. Until the real blocks are there, a simpler picture of the same land is drawn. Your world itself is never changed. Off, there is only haze.",
   "mobile_fighters.speaks.name": "Cockpit voice",
   "mobile_fighters.speaks.about": "The jet speaks: \"Pull up!\", \"Missile!\", \"Mach two.\" Off, it only beeps.",
   "subtitles.mobile_fighters.engine_start": "Jet engine starts",

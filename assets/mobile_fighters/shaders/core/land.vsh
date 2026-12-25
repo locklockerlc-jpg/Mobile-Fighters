@@ -9,7 +9,7 @@ layout(location = 1) in vec2 UV0;
 layout(location = 2) in vec4 Color;
 
 layout(location = 0) out vec3 away;
-layout(location = 1) out vec2 ground;
+layout(location = 1) out vec2 wet;
 layout(location = 2) out vec4 cover;
 
 void main() {
@@ -22,6 +22,6 @@ void main() {
     #endif
     gl_Position = at;
     away = Position;
-    ground = UV0;
+    wet = UV0;
     cover = Color;
 }

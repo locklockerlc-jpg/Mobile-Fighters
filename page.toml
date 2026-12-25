@@ -6,13 +6,16 @@ description = """
 **Mobile Fighters** adds an F-22 Raptor you can board and fly, made for phones first.
 
 ## In the air
-- **Steer by touch:** drag on the screen to turn, climb and roll. The jet moves right under your finger.
-- **Sound:** engine, afterburner, wind and cannon change with how you fly.
+- **Very fast:** you start in Realistic, which reaches 670 blocks a second. Slow and Fast are there too, and a terrain radar that holds you clear of the ground if you want it.
+- **Two ways to steer:** in Easy you drag and the jet banks and flies where you point. In Stunt your finger rolls and loops it. Your own phone flies the jet, so it moves with your finger.
 - **Jet buttons:** while you fly, Starling's touch buttons become jet controls with their own icons.
 - **Weapons:** a cannon, homing missiles and flares that draw missiles away.
-- **Speed modes:** Slow, Fast and Realistic, which reaches 670 blocks a second. Realistic can also fly with a terrain radar that helps keep you off the ground.
-- **Four cameras:** Chase, Far, and a steady version of each.
-- Afterburner flames, landing gear, an ejection seat with a parachute, and crashes that leave a crater.
+- **Six cameras:** Chase, Far, Steady, Wing, Front and Fly-by.
+- **Land to the horizon:** the jet is faster than the world can load, so until the real blocks are there, the same hills, seas and forests are drawn ahead of you. Your world itself is never changed.
+- **Sound:** the engine, the air, a boom at the speed of sound, and a cockpit voice that warns you.
+- Afterburner flames, vapour, contrails, air show smoke, an ejection seat with a parachute, and explosions that light up the land and leave a crater.
+
+The game remembers your choices. They are also in **Options > Mods**.
 
 ## Getting a jet
 Take it from **Tools & Utilities** in creative, or craft it from three iron blocks, a redstone block, two blaze powder and an ender pearl. Use it on the ground to park the jet, then tap the jet to climb in.
@@ -23,13 +26,21 @@ Crashes and missiles break blocks, so mind what you have built.
 Inspired by [SKY ACES](https://www.curseforge.com/minecraft/mc-mods/fighter-jets-overhaul) by CobraCanaria8. Go and try it if you play Java Edition! Mobile Fighters is a separate mod and uses none of its files.
 
 ---
-Fan-made, and not connected to SKY ACES, Lockheed Martin or the US Air Force. The code, model, paint and sounds were made for this mod with the help of AI.
+Fan-made, and not connected to SKY ACES, Lockheed Martin or the US Air Force. The code, model, paint and sounds were made for this mod with the help of AI. The cockpit voice was made with [Flite](https://github.com/festvox/flite), a free speech program from Carnegie Mellon University.
 """
 
 [[screenshots]]
-path = "page/jet.png"
-caption = "The F-22 Raptor from three sides (drawn from the mod's model, not a game screenshot)"
+path = "page/sunset.jpg"
+caption = "Into the sunset with the afterburner on"
 
 [[screenshots]]
-path = "page/controls.png"
-caption = "The flight controls (a drawing of the layout, not a game screenshot)"
+path = "page/controls.jpg"
+caption = "The flight controls"
+
+[[screenshots]]
+path = "page/wing.jpg"
+caption = "Wing view"
+
+[[screenshots]]
+path = "page/flares.jpg"
+caption = "Flares at dusk"

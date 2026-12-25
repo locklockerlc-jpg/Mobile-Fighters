@@ -62,6 +62,8 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// Pilot's client to server, each tick while flying.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Wire)]
 struct Stick {
+    /// The jet it is for: what the last one was told counts for no other.
+    jet: u32,
     throttle: f32,
     side: f32,
     mode: u8,
@@ -118,7 +120,7 @@ impl Flown {
 impl Stick {
     /// Takes the place of `last`, of which no drag may be lost.
     fn after(mut self, last: Option<Stick>) -> Self {
-        let last = last.filter(|_| !self.fresh);
+        let last = last.filter(|l| !self.fresh && l.jet == self.jet);
         let before = last.map_or([0.0; 2], |l| l.drag);
         self.drag = std::array::from_fn(|i| {
             let sum = self.drag[i] + before[i];
@@ -298,6 +300,8 @@ impl Cue {
 /// One jet on the server. Kept by entity id, so a reloaded jet starts at rest.
 #[derive(Default)]
 struct Jet {
+    /// The world it is in, the only one whose tick knows of it.
+    level: Option<LevelRef>,
     flight: Flight,
     grounded: bool,
     started: bool,
@@ -437,10 +441,14 @@ struct Shot {
     /// The flares it was drawn off to.
     lure: Option<[f64; 3]>,
     go: [f64; 3],
+    /// What the bay's throw still adds to that.
+    kick: [f64; 3],
     age: u32,
     jet: EntityRef,
     pilot: EntityRef,
 }
+/// How far a pilot can be from the jet they just got out of, at its fastest.
+const ABOUT: f64 = 120.0;
 /// Slower than this the jet is solid to others. Faster, it strikes them.
 const SOLID: f64 = 0.35;
 
@@ -452,11 +460,14 @@ struct ServerState {
     /// Who touched which jet since its last tick.
     touches: Vec<(EntityRef, Touch)>,
     /// Who hangs from a parachute, and for how many ticks.
-    chutes: HashMap<EntityRef, u32>,
+    chutes: HashMap<EntityRef, Hanging>,
     shots: HashMap<EntityRef, Shot>,
     /// Explosions to come at the end of this tick, and how strong. Not at once: the game sweeps out
     /// what is gone when something explodes, and while it goes through its entities that ends it.
     booms: Vec<(LevelRef, [f64; 3], f32)>,
+    /// The last panel, for a test's phone to read.
+    #[cfg(test)]
+    told: Option<Panel>,
 }
 
 /// A jet faster than the world arrives is in chunks this client has not been sent, and the game
@@ -476,6 +487,8 @@ const FEET: f64 = 0.6;
 struct ClientState {
     /// The jet the server last said this player flies.
     mine: Option<Bridge>,
+    /// The world the player is in.
+    world: Option<LevelRef>,
     /// Whether that jet is hidden, and drawn and flown from its panels.
     bridged: bool,
     keys: MovementKeys,
@@ -515,6 +528,8 @@ struct ClientState {
     calm: bool,
     /// The jet speaks.
     speaks: bool,
+    /// The land that has yet to come is drawn.
+    lands: bool,
     crew: voice::Crew,
     /// How far the last bang still pushes the loops back.
     hush: f32,
@@ -552,6 +567,8 @@ struct ClientState {
     aboard: u32,
     /// How the player looked out before climbing in.
     looked: Option<CameraType>,
+    /// The Sneak now held has done its work: it got the pilot out.
+    spent: bool,
     /// Attack and Use, whether they are down and whether they went down since the last tick.
     held_keys: [bool; 2],
     pressed: [bool; 2],
@@ -567,6 +584,8 @@ struct ClientState {
     contacts: Vec<([f64; 3], ui::Contact)>,
     /// Flares burning: where, how they fall, and their age.
     flares: Vec<([f64; 3], [f64; 3], u32)>,
+    /// Pairs gone of the salvos on their way out, by jet.
+    salvos: HashMap<u32, u32>,
     /// The pilot's own missiles, and the server's of the same, which are not shown to them.
     darts: Vec<arms::Dart>,
     mirrored: Vec<u32>,
@@ -574,6 +593,9 @@ struct ClientState {
     /// Words sent to the server, and the ticks since the last.
     said: u32,
     quiet: u32,
+    after: Option<Aftermath>,
+    /// The cannon, and getting out: held at any time since the last word.
+    asks: [bool; 2],
     /// By missile: where it was last tick, and is in this one.
     trails: HashMap<u32, [[f64; 3]; 2]>,
     /// The land beyond the loaded world, and the chunks the game draws, with the tick each was
@@ -595,8 +617,9 @@ struct Own {
     /// Missiles and salvos let go in all, and the ticks until the next missile may go.
     fired: [u8; 2],
     pause: u32,
-    /// Its end has been shown.
+    /// Its end has been shown, and the word that told the server of it.
     ended: bool,
+    told_end: Option<u32>,
 }
 
 impl Own {
@@ -613,7 +636,7 @@ impl Own {
             down: p.grounded,
             ..Flight::default()
         };
-        Self { pilot: pilot::Pilot::new(p.at, flight, p.grounded), moved: p.moved, told: *p, pull_up: false, fired: [p.launched, p.flared], pause: 0, ended: false }
+        Self { pilot: pilot::Pilot::new(p.at, flight, p.grounded), moved: p.moved, told: *p, pull_up: false, fired: [p.launched, p.flared], pause: 0, ended: false, told_end: None }
     }
 
     /// Missiles and salvos aboard: what the server says, less those it has yet to hear of.
@@ -700,6 +723,8 @@ struct Voice {
 }
 /// Client ticks without word of a jet before it falls silent.
 const FALLS_SILENT: u32 = 30;
+/// Flares in a salvo, by twos.
+const PAIRS: u32 = 6;
 
 /// How much of the way to the last panel the drawn jet of another goes in a tick.
 const GLIDES: f64 = 0.62;
@@ -714,6 +739,7 @@ impl Default for ClientState {
     fn default() -> Self {
         Self {
             mine: None,
+            world: None,
             bridged: false,
             keys: MovementKeys::default(),
             vector: [0.0; 2],
@@ -735,6 +761,7 @@ impl Default for ClientState {
             agreed: None,
             calm: false,
             speaks: true,
+            lands: true,
             crew: voice::Crew::default(),
             hush: 0.0,
             dragged: [0.0; 2],
@@ -754,6 +781,7 @@ impl Default for ClientState {
             body: None,
             aboard: 0,
             looked: None,
+            spent: false,
             held_keys: [false; 2],
             pressed: [false; 2],
             smoke: 0,
@@ -763,11 +791,14 @@ impl Default for ClientState {
             menu: [0.0; 2],
             contacts: Vec::new(),
             flares: Vec::new(),
+            salvos: HashMap::new(),
             darts: Vec::new(),
             mirrored: Vec::new(),
             serial: 0,
             said: 0,
             quiet: 0,
+            asks: [false; 2],
+            after: None,
             trails: HashMap::new(),
             far: land::Far::default(),
             there: HashMap::new(),
@@ -853,16 +884,41 @@ impl ClientState {
         self.camera.view(view);
     }
 
-    /// Whether the server is told of the jet in this tick. A game's server takes in one word a tick at
-    /// most and now and then none: a client that went on regardless would be heard later and later.
-    fn speaks_now(&mut self, fresh: bool) -> bool {
-        self.quiet += 1;
-        let waiting = self.own.map(|o| o.told.heard).filter(|h| *h != 0).map_or(0, |h| self.said.wrapping_sub(h));
-        let may = fresh || waiting < WORDS || self.quiet >= SPEAKS_UP;
-        if may {
-            (self.said, self.quiet) = (self.said.wrapping_add(1).max(1), 0);
+    /// Whether they sneak, with the button for it held or not. Some phones hold it from one tap to
+    /// the next: after the tap that got its pilot out they would sneak on, and pack up the next jet
+    /// instead of climbing in. Under a screen the game lets go of it, and takes it up again after.
+    fn sneaks(&mut self, held: bool, screen: bool) -> bool {
+        self.spent &= held || screen;
+        held && !self.spent
+    }
+
+    /// One tick of what shows for a while only.
+    fn fade(&mut self) {
+        self.announce = self.announce.saturating_sub(1);
+        self.view_named = self.view_named.saturating_sub(1);
+    }
+
+    /// What the server is told in this tick, if anything: what is not said now is said with the next
+    /// word. A game's server takes in one word a tick at most and now and then none: a client that
+    /// went on regardless would be heard later and later.
+    fn word(&mut self, fresh: bool, asks: [bool; 2]) -> Option<Stick> {
+        if self.riding.is_none() || fresh {
+            (self.quiet, self.asks) = (0, [false; 2]);
         }
-        may
+        let jet = self.riding?;
+        self.quiet += 1;
+        self.asks = std::array::from_fn(|i| self.asks[i] || asks[i]);
+        let waiting = self.own.map(|o| o.told.heard).filter(|h| *h != 0).map_or(0, |h| self.said.wrapping_sub(h));
+        if !fresh && waiting >= WORDS && self.quiet < SPEAKS_UP {
+            return None;
+        }
+        (self.said, self.quiet) = (self.said.wrapping_add(1).max(1), 0);
+        let [fire, leave] = std::mem::take(&mut self.asks);
+        let flown = self.own.as_mut().map(Own::word);
+        if let Some(own) = &mut self.own {
+            own.told_end = own.pilot.lost.and(own.told_end.or(Some(self.said)));
+        }
+        Some(Stick { jet, fire, leave, drag: std::mem::take(&mut self.dragged), fresh, n: self.said, flown, ..Stick::default() })
     }
 
     /// The finger's drag since the last tick, from where the pilot's view is now.
@@ -899,6 +955,10 @@ impl ClientState {
         let Some(own) = &mut self.own else { return };
         let [side, push] = rules::shape(self.vector);
         let hands = pilot::Hands { drag, side, push, mode: self.mode, stunt: self.stunt };
+        // Until a busy server has heard of its end, it says nothing that it still flies there.
+        if own.pilot.lost.is_some() && !own.told_end.is_some_and(|n| own.told.heard.wrapping_sub(n) as i32 >= 0) {
+            own.pilot.lost = Some(0.0);
+        }
         own.pilot.fly(land, self.told.as_ref(), hands, ticks);
         let [spin, down] = self.wheels.entry(jet).or_insert([0.0, 1.0]);
         let out = f32::from(u8::from(own.pilot.gear()));
@@ -918,7 +978,14 @@ impl ClientState {
         if own.pilot.lost.is_none() && f64::from(own.told.damage) + rules::harm(own.pilot.blow) >= 100.0 {
             own.pilot.lost = Some(0.0);
         }
-        let ends = own.pilot.lost.is_some() && !std::mem::replace(&mut own.ended, own.pilot.lost.is_some());
+        let over = own.pilot.lost.is_some();
+        let ends = over && !own.ended;
+        if over && own.ended {
+            // It is gone. Only the server has yet to say so.
+            self.darts.retain_mut(|d| d.fly(None));
+            return Vec::new();
+        }
+        own.ended = over;
         let own = *own;
         let mut now = own.panel();
         now.smoke = self.smoke;
@@ -958,7 +1025,7 @@ impl ClientState {
         if ends {
             cue("catastrophic_explosion", 1.0);
         }
-        if own.pilot.scraped || rules::harm(own.pilot.blow) > 0.0 {
+        if !ends && (own.pilot.scraped || rules::harm(own.pilot.blow) > 0.0) {
             cue("impact", 1.0);
             self.shake = self.shake.max(0.55);
         } else if now.grounded && !last.grounded && now.speed > 0.4 {
@@ -1004,7 +1071,8 @@ impl ClientState {
             // Told from the entities of the game, whose ids count up from nothing.
             let id = (jet ^ self.serial.rotate_left(16)) | 1 << 31;
             let at = std::array::from_fn(|i| at[i] + place[i] + if i == 1 { hitbox::AXIS } else { 0.0 });
-            self.darts.push(arms::Dart::new(id, at, go, mark.filter(|_| own.told.lock >= 1.0)));
+            let kick = turn.apply(arms::thrown(own.fired[0]));
+            self.darts.push(arms::Dart::new(id, at, go, kick, mark.filter(|_| own.told.lock >= 1.0)));
         }
         // The server's own of them.
         if own.told.shot != 0 && !self.mirrored.contains(&own.told.shot) {
@@ -1112,6 +1180,48 @@ impl ClientState {
     }
 }
 
+/// Someone under a parachute: for how many ticks, how low they are by now, and how long they have
+/// not come any lower.
+#[derive(Clone, Copy, Debug)]
+struct Hanging {
+    /// The world they hang in.
+    level: Option<LevelRef>,
+    age: u32,
+    low: f64,
+    still: u32,
+}
+
+impl Hanging {
+    /// A tick on, at a height. True once it is of no more use: nobody hangs in the air for long
+    /// but those who can fly.
+    fn over(&mut self, high: f64) -> bool {
+        self.age += 1;
+        self.still = if high < self.low - 0.01 { 0 } else { self.still + 1 };
+        self.low = self.low.min(high);
+        self.still > 40 || self.age > 6000
+    }
+}
+
+/// The view of a crash, held when the jet is gone: until its pilot is back on their feet.
+#[derive(Clone, Copy, Debug, Default)]
+struct Aftermath {
+    shot: camera::Shot,
+    left: u32,
+    died: bool,
+}
+/// Ticks it is held for one who lives through it.
+const LINGERS: u32 = 45;
+
+impl Aftermath {
+    /// A tick on. False when that was all.
+    fn holds(&mut self, dead: bool, near: bool) -> bool {
+        let back = self.died && !dead;
+        self.died |= dead;
+        self.left = self.left.saturating_sub(u32::from(!dead));
+        near && !back && (dead || self.left > 0)
+    }
+}
+
 /// The pilot's choices, which the game keeps from one day to the next. They stand on the mod's page
 /// in Options > Mods, too.
 struct Kept {
@@ -1119,6 +1229,7 @@ struct Kept {
     choices: [SettingKey; 4],
     shakes: SettingKey,
     speaks: SettingKey,
+    lands: SettingKey,
 }
 
 impl Kept {
@@ -1137,7 +1248,7 @@ impl Kept {
             choices.push(r.register_setting(spec)?);
         }
         let mut toggle = |key: &str| r.register_setting(SettingSpec::toggle(key, text(key, "name"), true).tooltip(text(key, "about")));
-        Ok(Self { choices: std::array::from_fn(|i| choices[i]), shakes: toggle("shakes")?, speaks: toggle("speaks")? })
+        Ok(Self { choices: std::array::from_fn(|i| choices[i]), shakes: toggle("shakes")?, speaks: toggle("speaks")?, lands: toggle("lands")? })
     }
 }
 
@@ -1193,6 +1304,16 @@ fn pose(host: &dyn Host, jet: EntityRef, roll: f32) -> Option<hitbox::Pose> {
 /// The effect that holds a parachute's rider up.
 const SOFT: &str = "minecraft:slow_falling";
 
+/// Tells the last pilot that they are out.
+fn released(host: &mut dyn ServerHost, channel: &OnceLock<ToClient<Panel>>, jet: EntityRef, pilot: Option<EntityRef>) {
+    if let Some(player) = pilot.and_then(|p| host.living(p)).and_then(|l| l.player(host))
+        && let Some(channel) = channel.get()
+    {
+        let off = Panel { entity: jet.id(), tick: u32::MAX, ..Panel::default() };
+        let _ = channel.send(host, player, &off);
+    }
+}
+
 /// Sends `chute` to its rider and those who see them.
 fn tell(host: &mut dyn ServerHost, channel: &OnceLock<ToClient<Chute>>, who: EntityRef, chute: Chute) {
     let Some(channel) = channel.get() else { return };
@@ -1211,11 +1332,14 @@ impl Mod {
         }
         let Some(me) = host.local_player().map(|p| p.entity()) else { return false };
         let (Some(level), Some(look)) = (me.level(host), me.rotation(host)) else { return false };
-        let land = seen::Seen::new(host, level);
         let mut c = lock(&self.client);
+        let far = std::mem::take(&mut c.far);
+        let land = seen::Seen::new(host, level).over(&far);
         let time = f64::from(c.ticks) + partial;
         let still = c.own.is_none_or(|o| o.pilot.speed() < 0.5);
         c.fly(&land, &|a, b| land.sight(a, b, still), look, time);
+        let land = seen::Seen::new(host, level);
+        c.far = far;
         c.own.is_some_and(|o| {
             let p = o.pilot;
             partial == 0.0 && !p.gear() && p.lost.is_none() && !(p.guided && p.speed() > rules::LOW_SPEED) && land.closing(p.at, p.go)
@@ -1228,9 +1352,10 @@ impl Mod {
         let there = kept.choices.map(|k| host.setting_choice(k).ok().map(|v| v as u8));
         let calm = host.setting_bool(kept.shakes) == Ok(false);
         let speaks = host.setting_bool(kept.speaks) != Ok(false);
+        let lands = host.setting_bool(kept.lands) != Ok(false);
         let new = {
             let mut c = lock(&self.client);
-            (c.calm, c.camera.calm, c.speaks) = (calm, calm, speaks);
+            (c.calm, c.camera.calm, c.speaks, c.lands) = (calm, calm, speaks, lands);
             c.agree(there)
         };
         // The game tells its other listeners of it, so not while the state is held.
@@ -1290,7 +1415,7 @@ impl Mod {
                 spots.push(show::Spot { id: *id, at: brush::mix(*last, *now, partial), go: brush::sub(*now, *last), flare: false });
             }
             for d in &c.darts {
-                spots.push(show::Spot { id: d.id, at: brush::add(d.at, d.go, partial), go: d.go, flare: false });
+                spots.push(show::Spot { id: d.id, at: d.after(partial), go: d.go, flare: false });
             }
             for (n, (at, go, _)) in c.flares.iter().enumerate() {
                 spots.push(show::Spot { id: n as u32, at: brush::add(*at, *go, partial), go: *go, flare: true });
@@ -1349,22 +1474,19 @@ impl Mod {
         c.far.build(at, land::finest(above), &there);
     }
 
-    /// Brings everyone under a parachute down softly, and packs it when they land.
+    /// Brings everyone under a parachute down softly, and packs it when they land, or fly off.
     fn hang(&self, host: &mut dyn ServerHost, here: LevelRef) {
-        let hanging: Vec<_> = lock(&self.server).chutes.iter().map(|(p, age)| (*p, *age)).collect();
-        for (who, age) in hanging {
-            let level = who.level(host);
-            if level.is_some_and(|l| l != here) {
+        let hanging: Vec<_> = lock(&self.server).chutes.iter().map(|(who, h)| (*who, h.level == Some(here))).collect();
+        for (who, began) in hanging {
+            // A world knows only those who are in it. One who has come from another has landed.
+            let about = who.level(host) == Some(here);
+            if !about && !began {
                 continue;
             }
-            let down = level.is_none()
-                || who.vehicle(host).is_some()
-                || age > 6000
-                || age > 5 && (who.on_ground(host) != Some(false) || who.is_in_water(host) == Some(true));
-            if !down {
-                if let Some(age) = lock(&self.server).chutes.get_mut(&who) {
-                    *age += 1;
-                }
+            let high = who.position(host).map_or(f64::MAX, |at| at[1]);
+            let (over, fresh) = lock(&self.server).chutes.get_mut(&who).map_or((true, false), |h| (h.over(high), h.age <= 5));
+            let landed = about && !fresh && (who.on_ground(host) != Some(false) || who.is_in_water(host) == Some(true));
+            if !(over || landed || !began || who.vehicle(host).is_some()) {
                 continue;
             }
             lock(&self.server).chutes.remove(&who);
@@ -1408,7 +1530,7 @@ impl Mod {
                 ControlFlow::Continue(())
             });
             let land = seen::Seen::new(host, level);
-            lock(&self.client).darts.retain(|d| land.sight(d.at, brush::add(d.at, d.go, 1.0), false) >= 1.0);
+            lock(&self.client).darts.retain(|d| land.sight(d.at, d.after(1.0), false) >= 1.0);
         }
         let (blasts, jets, switched) = {
             let mut c = lock(&self.client);
@@ -1515,15 +1637,21 @@ impl Mod {
             for (last, now) in jets {
                 let stand = |p: &Panel| hitbox::Pose { at: p.at, yaw: p.yaw, pitch: p.pitch, roll: p.roll };
                 if now.flared != last.flared {
-                    for i in 0..10 {
-                        // Out to both sides and down, left behind by the jet.
-                        let side = if i % 2 == 0 { 1.0 } else { -1.0 };
-                        let out = f64::from(i / 2 + 1) * 0.07;
-                        let pose = stand(now);
-                        let (from, to) = (pose.world([side, 1.0, -4.0]), pose.world([side * (1.0 + out), 0.75 + out * 0.3, -4.0]));
-                        let go = std::array::from_fn(|k| to[k] - from[k] + (now.at[k] - last.at[k]) * 0.55);
+                    c.salvos.insert(now.entity, 0);
+                }
+                if let Some(n) = c.salvos.get_mut(&now.entity) {
+                    *n += 1;
+                    let n = *n;
+                    if n >= PAIRS {
+                        c.salvos.remove(&now.entity);
+                    }
+                    // A pair a tick, out to both sides and down, each less far aside than the last.
+                    for side in [1.0, -1.0] {
+                        let (pose, out) = (stand(now), 1.15 - f64::from(n) * 0.13);
+                        let (from, to) = (pose.world([side, 1.0, -3.0]), pose.world([side * (1.0 + out), 0.8, -3.0]));
+                        let go = std::array::from_fn(|k| to[k] - from[k] + (now.at[k] - last.at[k]) * 0.985);
                         if c.flares.len() < 80 {
-                            c.flares.push((from, go, i));
+                            c.flares.push((from, go, 0));
                         }
                     }
                 }
@@ -1542,7 +1670,9 @@ impl Mod {
             }
             for (at, go, age) in &mut c.flares {
                 *at = std::array::from_fn(|k| at[k] + go[k]);
-                *go = [go[0] * 0.92, go[1] * 0.96 - 0.035, go[2] * 0.92];
+                // The air takes more of it the longer it burns.
+                let keeps = (0.992 - f64::from(*age) * 0.004).max(0.9);
+                *go = [go[0] * keeps, go[1] * keeps - 0.03, go[2] * keeps];
                 *age += 1;
                 puff.push((glow.clone(), *at, [0.0; 3]));
                 puff.push((flame.clone(), *at, [0.0; 3]));
@@ -1796,6 +1926,7 @@ impl Mod {
             .collect();
         ui::scope(&mut out, [36.0, 36.0], 28.0, time / 60.0, &spots);
 
+        let mut shown = Vec::new();
         if c.hidden && let Some(layout) = &c.layout {
             let shift = |b: &mut ui::Button| (0..2).for_each(|i| b.at[i] -= margin[i]);
             let grown = |n: usize| ((c.aboard as f32 - 4.0 - n as f32 * 1.5) / 6.0).clamp(0.0, 1.0);
@@ -1803,6 +1934,7 @@ impl Mod {
             if let Some(mut b) = stick {
                 shift(&mut b);
                 ui::throttle(&mut out, &b, c.vector, now.throttle, now.burner, grown(0));
+                shown.push(b);
             }
             for (n, mut b) in buttons.into_iter().enumerate() {
                 shift(&mut b);
@@ -1824,6 +1956,7 @@ impl Mod {
                 };
                 let grown = grown(n + 1);
                 ui::button(&mut out, &b, held, count != Some(0), grown);
+                shown.push(b.clone());
                 if grown < 1.0 {
                     continue;
                 }
@@ -1834,7 +1967,7 @@ impl Mod {
                     words.push(ui::Word::new(name, [b.at[0], y], (half / 46.0).clamp(0.4, 0.75), 0xFFE9FFF0, 0.5));
                 }
                 if let Some(n) = count {
-                    words.push(ui::Word::new(format!("{n}"), [b.at[0] + half * 0.72, b.at[1] - half * 0.98], 0.8, 0xFFFFE060, 0.5));
+                    words.push(ui::Word::new(format!("{n}"), ui::badge(&mut out, &b), 0.85, 0xFFFFE9B0, 0.5));
                 }
             }
         }
@@ -1872,18 +2005,20 @@ impl Mod {
             () if now.gear && now.speed < 0.05 && phone => ("HOLD THE STICK UP TO TAKE OFF    DRAG TO STEER", 1.0, 0xFFE9FFF0),
             () if now.gear && now.speed < 0.05 => ("HOLD FORWARD TO TAKE OFF    MOUSE: STEER    SNEAK: GET OUT", 1.0, 0xFFE9FFF0),
             () if now.gear && f64::from(now.speed) >= mode.takeoff => ("PULL UP TO TAKE OFF", 1.2, 0xFFFFE060),
-            () if now.guided => ("TERRAIN RADAR", 1.0, 0xFF66FF88),
+            () if now.guided => (if mode.radar { "TERRAIN RADAR" } else { "AUTO PULL-UP" }, 1.0, 0xFF66FF88),
             () if now.armed && !now.burner => ("STICK UP: AFTERBURNER", 1.2, 0xFFFF8A30),
             () => ("", 1.0, 0),
         };
         if !text.is_empty() {
-            words.push(ui::Word::new(text, [w / 2.0, h * 0.78], size, color, 0.5));
+            let room = [draw.text_width(text) * size, 9.0 * size];
+            let y = ui::free_row(&shown, w / 2.0, room, [0.78, 0.86, 0.70, 0.62].map(|part| h * part));
+            words.push(ui::Word::new(text, [w / 2.0, y], size, color, 0.5));
         }
         // Aboard: which jet, and what a phone without the buttons for it does instead.
         if (6..70).contains(&c.aboard) {
             words.push(ui::Word::new(AIRCRAFT, [w / 2.0, h * 0.25], 2.0, 0xFF66FF88, 0.5));
         }
-        if c.hidden && c.aboard < 160 && c.layout.as_ref().is_some_and(|l| !l.aims()) {
+        if c.hidden && c.aboard < 160 && c.layout.as_ref().is_some_and(ui::Layout::gestures) {
             words.push(ui::Word::new("TAP THE SKY: FLARES   HOLD: MISSILE", [w / 2.0, h * 0.25 + 24.0], 1.0, 0xFFE9FFF0, 0.5));
         }
         drop(c);
@@ -2331,12 +2466,14 @@ impl Hooks for Mod {
 
     fn movement_input_update(
         &self,
-        _: &dyn ClientHost,
+        host: &dyn ClientHost,
         event: &mut MovementInputUpdateEvent<'_>,
     ) {
+        let screen = host.observed_screen_id().is_some();
         let mut c = lock(&self.client);
-        c.keys = event.input.key_presses;
-        c.vector = event.input.move_vector;
+        let keys = &mut event.input.key_presses;
+        keys.sneak = c.sneaks(keys.sneak, screen);
+        (c.keys, c.vector) = (*keys, event.input.move_vector);
     }
 
     /// The game has just settled where it draws its player in the frames to come. It may yet move
@@ -2353,6 +2490,11 @@ impl Hooks for Mod {
     fn level_tick_post(&self, side: HostSide, event: &mut LevelTickPostEvent) {
         if let HostSide::Server(host) = side {
             self.hang(host, event.level);
+            // One taken away other than by a crash: its pilot is told, or their client would fly on.
+            let lost: Vec<_> = lock(&self.server).jets.extract_if(|jet, j| j.level == Some(event.level) && jet.level(host).is_none()).collect();
+            for (jet, state) in lost {
+                released(host, &self.panel, jet, state.pilot);
+            }
             let booms: Vec<_> = lock(&self.server).booms.extract_if(.., |b| b.0 == event.level).collect();
             for (level, at, power) in booms {
                 let _ = level.explode(host, None, at, power, false, ExplosionInteraction::Block, ExplosionSettings::default());
@@ -2384,7 +2526,7 @@ impl Hooks for Mod {
         for s in event.view.sections.iter().filter(|s| !s.empty) {
             c.there.insert((s.origin[0] >> 4, s.origin[2] >> 4), ticks);
         }
-        if c.far.is_empty() {
+        if c.far.is_empty() || !c.lands {
             return;
         }
         let bytes = c.far.vertices(event.view.camera_position());
@@ -2406,7 +2548,7 @@ impl Hooks for Mod {
     /// With the far land in view the game's own fog stands back to where that ends.
     fn render_fog(&self, _: &dyn ClientHost, event: &mut RenderFogEvent<'_>) {
         let c = lock(&self.client);
-        if c.riding.is_some() && !c.far.is_empty() && matches!(event.fog_type, FogType::Atmospheric) {
+        if c.riding.is_some() && c.lands && !c.far.is_empty() && matches!(event.fog_type, FogType::Atmospheric) {
             let fog = &mut *event.fog;
             (fog.render_distance_start, fog.render_distance_end) = (land::RANGE * 0.10, land::RANGE * 0.96);
             fog.environmental_start = fog.environmental_start.max(fog.render_distance_start);
@@ -2424,6 +2566,7 @@ impl Hooks for Mod {
         let jet = player
             .and_then(|p| p.vehicle(host))
             .filter(|v| is_jet(host, *v));
+        let world = player.and_then(|p| p.level(host));
         let toggles = host.input_options().toggle_sprint;
         let down = ["key.attack", "key.use"]
             .map(|k| host.vanilla_key_mapping(k).ok().and_then(|m| m.is_down(host).ok()).unwrap_or(false));
@@ -2431,8 +2574,12 @@ impl Hooks for Mod {
             let mut c = lock(&self.client);
             c.ticks = c.ticks.wrapping_add(1);
             let was = c.riding;
+            if std::mem::replace(&mut c.world, world) != world {
+                // Sent to another world: a jet out of sight is not there.
+                c.mine = None;
+            }
             c.riding = c.settle(jet.map(|j| j.id()), |id| host.entity(id).is_some());
-            c.announce = c.announce.saturating_sub(1);
+            c.fade();
             if was.is_none() && c.riding.is_some() {
                 // Sprint held while climbing in is not a press.
                 c.sprint = c.keys.sprint;
@@ -2447,19 +2594,38 @@ impl Hooks for Mod {
                 c.blasts.clear();
                 c.chutes.clear();
                 c.flares.clear();
+                c.salvos.clear();
                 c.darts.clear();
                 c.trails.clear();
                 (c.mine, c.riding, c.bridged) = (None, None, false);
                 c.heard.clear();
             }
             if was != c.riding {
-                if c.riding.is_none() {
+                c.spent |= c.riding.is_none() && c.keys.sneak;
+                let over = c.riding.is_none() && c.own.is_some_and(|o| o.ended);
+                c.after = c.shot.filter(|_| over).map(|shot| Aftermath { shot, left: LINGERS, died: false });
+                if c.riding.is_none() && !over {
                     c.far.clear();
                 }
                 (c.own, c.shot, c.told, c.held, c.dragged) = (None, None, None, None, [0.0; 2]);
                 c.clock = f64::from(c.ticks);
             }
             was
+        };
+        let watched = {
+            let dead = player.is_some_and(|p| gone(host, p));
+            let at = player.and_then(|p| p.position(host));
+            let mut c = lock(&self.client);
+            let (had, mut after) = (c.after.is_some(), c.after);
+            let holds = after.as_mut().is_some_and(|a| a.holds(dead, at.is_some_and(|p| far(p, a.shot.at) < 96.0)));
+            c.after = after.filter(|_| holds);
+            if had {
+                c.shot = c.after.map(|a| a.shot);
+                if !holds && c.riding.is_none() {
+                    c.far.clear();
+                }
+            }
+            had && !holds
         };
         // The pilot's jet, up to this very tick: so the server hears of it evenly.
         let pull_up = self.fly(host, 0.0);
@@ -2501,13 +2667,14 @@ impl Hooks for Mod {
         if boarded {
             lock(&self.client).looked = Some(host.camera_type());
             host.set_camera_type(CameraType::ThirdPersonBack);
-        } else if left {
-            // As it was before, but not over the view of a parachute that is already open.
-            let (hanging, looked) = {
+        } else if left || watched {
+            // As it was before, but not over the view of a parachute that is already open, or of the
+            // jet's own end.
+            let (holds, looked) = {
                 let c = lock(&self.client);
-                (c.hanging, c.looked.unwrap_or(CameraType::FirstPerson))
+                (c.hanging || c.after.is_some(), c.looked.unwrap_or(CameraType::FirstPerson))
             };
-            if !hanging {
+            if !holds {
                 host.set_camera_type(looked);
             }
             host.mod_screen_close(MOD);
@@ -2524,8 +2691,8 @@ impl Hooks for Mod {
             let mut c = lock(&self.client);
             c.finger(look);
             c.held = None;
-            // What is not said now is said with the next word.
-            c.speaks_now(boarded).then(|| (std::mem::take(&mut c.dragged), c.own.as_mut().map(Own::word), c.said))
+            let asks = [keys.jump, hidden.is_some() && keys.sneak];
+            c.word(boarded, asks).filter(|_| jet.is_some() || hidden.is_some())
         };
         if jet.is_none() && hidden.is_none() {
             return;
@@ -2541,25 +2708,9 @@ impl Hooks for Mod {
             let held = if host.set_local_rotation(heading, 0.0).is_ok() { [heading, 0.0] } else { look };
             c.held = Some(held);
         }
-        let Some((drag, flown, n)) = word else { return };
+        let Some(word) = word else { return };
         let [side, throttle] = rules::shape(vector);
-        let _ = channel.send(
-            host,
-            &Stick {
-                throttle,
-                side,
-                mode,
-                fire: keys.jump,
-                leave: hidden.is_some() && keys.sneak,
-                drag,
-                launch,
-                flare,
-                smoke,
-                fresh: boarded,
-                n,
-                flown,
-            },
-        );
+        let _ = channel.send(host, &Stick { throttle, side, mode, launch, flare, smoke, ..word });
     }
 
     /// In the jet the camera button goes through this mod's views, none of them the cockpit.
@@ -2664,6 +2815,12 @@ impl Hooks for Mod {
         }
     }
 
+    /// The view is from outside: what the pilot's own head is in does not cover it.
+    fn extract_block_screen_effect(&self, _: &dyn ClientHost, _: &mut ExtractBlockScreenEffectEvent<'_>) -> Flow {
+        let c = lock(&self.client);
+        if c.shot.is_some() || c.after.is_some() { Flow::Cancel } else { Flow::Continue }
+    }
+
     /// The pilot is inside, under a canopy nobody sees through.
     fn render_player_pre(&self, host: &dyn ClientHost, event: &mut RenderPlayerPreEvent<'_>) -> Flow {
         // The pilot's own jet is drawn here, about its pilot, as the camera goes by the pilot too:
@@ -2694,15 +2851,18 @@ impl Hooks for Mod {
                     }
                 };
                 let draw = &mut *event.draw;
-                draw.push();
-                draw.rotate_about([0.0, 1.0, 0.0], event.player.body_yaw, [0.0; 3]);
-                draw.translate(by.map(|v| v as f32));
-                let wheels = c.wheels.get(&jet).copied().unwrap_or([0.0, 1.0]);
-                let swung = c.swung(jet, event.player.partial);
-                draw_jet(draw, self.quads.get_or_init(model::jet), now, wheels, swung, turn, event.player.age);
-                draw.pop();
+                // Nothing of it is left in its own fireball.
+                if !c.own.is_some_and(|o| o.ended) {
+                    draw.push();
+                    draw.rotate_about([0.0, 1.0, 0.0], event.player.body_yaw, [0.0; 3]);
+                    draw.translate(by.map(|v| v as f32));
+                    let wheels = c.wheels.get(&jet).copied().unwrap_or([0.0, 1.0]);
+                    let swung = c.swung(jet, event.player.partial);
+                    draw_jet(draw, self.quads.get_or_init(model::jet), now, wheels, swung, turn, event.player.age);
+                    draw.pop();
+                }
                 for (d, feet) in c.darts.iter().filter_map(|d| Some((d, feet?))) {
-                    let at = brush::add(d.at, d.go, event.player.partial.into());
+                    let at = d.after(event.player.partial.into());
                     let [yaw, pitch] = arms::angles(d.go);
                     draw.push();
                     draw.rotate_about([0.0, 1.0, 0.0], event.player.body_yaw, [0.0; 3]);
@@ -2787,6 +2947,17 @@ impl Hooks for Mod {
         let tile = flight_menu(size).tiles.into_iter().find(|t| t.holds(event.screen.mouse));
         let Some(tile) = tile else { return Flow::Continue };
         self.pick(host, tile.pick);
+        Flow::Cancel
+    }
+
+    /// The bag's key closes the flight menu, as it opened it.
+    fn screen_key_pressed_pre(&self, host: &mut dyn ClientHost, event: &mut ScreenKeyPressedPreEvent<'_>) -> Flow {
+        let bag = host.vanilla_key_mapping("key.inventory");
+        let its = bag.is_ok_and(|bag| bag.binding(host).is_ok_and(|key| key == event.key));
+        if event.screen.mod_screen != Some(MOD) || event.repeat || !its {
+            return Flow::Continue;
+        }
+        host.mod_screen_close(MOD);
         Flow::Cancel
     }
 
@@ -2987,7 +3158,7 @@ impl JetPart {
             target = best.map(|e| (e, if Some(e) == now { target.map_or(0, |t| t.1) + 1 } else { 0 }));
         }
         let locked = target.filter(|t| t.1 >= arms::LOCKS);
-        let (launched, flared) = {
+        let (launched, flared, count) = {
             let mut s = lock(&self.server);
             let Some(j) = s.jets.get_mut(&jet) else { return (0.0, [0.0; 3]) };
             j.target = target;
@@ -3010,7 +3181,7 @@ impl JetPart {
                 Some([_, n]) if !flared => j.flared.wrapping_add(n),
                 _ => j.flared.wrapping_add(u8::from(flared)),
             };
-            (launched, flared)
+            (launched, flared, j.launched)
         };
         let told = stick.flown.is_some();
         let mut play = |sound: &str, volume: f32, pitch: f32| match told {
@@ -3036,13 +3207,14 @@ impl JetPart {
             let at = pose.world([0.0, 0.2, 3.0]);
             let speed = arms::leaves(go.iter().map(|v| v * v).sum::<f64>().sqrt());
             let go = aim.map(|v| v * speed);
+            let kick = Turn::new(pose.yaw, pose.pitch, pose.roll).apply(arms::thrown(count));
             let [yaw, pitch] = arms::angles(go);
             let mut spawn = EntitySpawn::new(SpawnBody::General);
             spawn.rotation = Some([yaw, pitch]);
             if let Some(shot) = level.spawn_entity(host, MISSILE, at, &spawn) {
                 let target = locked.map(|t| t.0);
                 let mut s = lock(&self.server);
-                s.shots.insert(shot, Shot { target, lure: None, go, age: 0, jet, pilot });
+                s.shots.insert(shot, Shot { target, lure: None, go, kick, age: 0, jet, pilot });
                 if let Some(j) = s.jets.get_mut(&jet) {
                     j.shot = shot.id();
                 }
@@ -3276,16 +3448,6 @@ impl JetPart {
         }
     }
 
-    /// Tells the last pilot that they are out.
-    fn released(&self, host: &mut dyn ServerHost, jet: EntityRef, pilot: Option<EntityRef>) {
-        if let Some(player) = pilot.and_then(|p| host.living(p)).and_then(|l| l.player(host))
-            && let Some(channel) = self.panel.get()
-        {
-            let off = Panel { entity: jet.id(), tick: u32::MAX, ..Panel::default() };
-            let _ = channel.send(host, player, &off);
-        }
-    }
-
     /// Out of the cockpit and down beside it, not left standing inside the solid body.
     fn step_down(host: &mut dyn ServerHost, jet: EntityRef, pilot: EntityRef, pose: hitbox::Pose) {
         let Some(level) = jet.level(host) else { return };
@@ -3349,7 +3511,7 @@ impl JetPart {
         }
         // Clear of the fins.
         let _ = pilot.teleport_to(host, [at[0], at[1] + 6.0, at[2]], None);
-        lock(&self.server).chutes.insert(pilot, 0);
+        lock(&self.server).chutes.insert(pilot, Hanging { level: Some(level), age: 0, low: at[1] + 6.0, still: 0 });
         for (sound, volume) in [("mobile_fighters:ejection_seat_fire", 3.0), ("mobile_fighters:parachute_open", 2.0)] {
             let _ = level.play_sound(host, sound, at, SoundSource::Neutral, volume, 1.0, None);
         }
@@ -3370,7 +3532,7 @@ impl JetPart {
                 let _ = channel.send(host, player, &blast);
             }
         }
-        self.released(host, jet, pilot);
+        released(host, &self.panel, jet, pilot);
         let _ = jet.eject_passengers(host);
         if let Some(level) = jet.level(host) {
             lock(&self.server).booms.push((level, middle, (4.5 + speed).min(8.0) as f32));
@@ -3660,7 +3822,7 @@ impl EntityPart for JetPart {
         };
         let host = event.subject.host();
         let mut pilot = pilot_of(host, jet);
-        let leaves = |p: EntityRef| lock(&self.server).sticks.get(&p.id()).is_some_and(|(k, age)| k.leave && *age == 0);
+        let leaves = |p: EntityRef| lock(&self.server).sticks.get(&p.id()).is_some_and(|(k, age)| k.jet == jet.id() && k.leave && *age == 0);
         if pilot.is_some_and(leaves) {
             let _ = jet.eject_passengers(host);
             pilot = None;
@@ -3681,13 +3843,14 @@ impl EntityPart for JetPart {
                 ControlFlow::Continue(())
             });
         }
-        // Under a roof, or in the Nether, which is all roof, there is no room for top speed.
-        let sky = level.is_some_and(|l| l.dimension() != DimensionKey::NETHER)
-            && surface.is_none_or(|h| at[1] + 0.5 >= h);
+        // Under a roof, or in the Nether, which is all under one, there is no room for top speed.
+        let nether = level.is_some_and(|l| l.dimension() == DimensionKey::NETHER);
+        let sky = (!nether || at[1] > seen::NETHER_ROOF) && surface.is_none_or(|h| at[1] + 0.5 >= h);
         let (want, flight, stick, was_grounded, starting, age, before, was_pose, led) = {
             let mut s = lock(&self.server);
             let stick = pilot
                 .and_then(|p| s.sticks.get_mut(&p.id()))
+                .filter(|(stick, _)| stick.jet == jet.id())
                 .and_then(|(stick, age)| {
                     *age += 1;
                     let now = *stick;
@@ -3696,11 +3859,17 @@ impl EntityPart for JetPart {
                     (stick.launch, stick.flare) = (false, false);
                     (*age <= STALE).then_some((now, *age))
                 });
-            let state = s.jets.entry(jet).or_insert_with(|| Jet {
-                flight: Flight { yaw, pitch, ..Flight::default() },
-                ..Jet::default()
+            let state = s.jets.entry(jet).or_insert_with(|| {
+                let mut flight = Flight { yaw, pitch, ..Flight::default() };
+                if pilot.is_some() && surface.is_none_or(|h| at[1] - h > EJECT_HEIGHT) {
+                    // Its pilot closed the game up here, and is back: it flies on.
+                    let mode = rules::DEFAULT_MODE;
+                    flight = Flight { mode, speed: rules::tuning(mode).dry, throttle: 1.0, pitch: pitch.min(0.0), ..flight };
+                }
+                Jet { flight, ..Jet::default() }
             });
             state.age = state.age.wrapping_add(1);
+            state.level = level;
             // Whoever climbs in has seen none of the land yet.
             if state.pilot != pilot || stick.is_some_and(|k| k.0.fresh) {
                 state.shown.clear();
@@ -3733,8 +3902,10 @@ impl EntityPart for JetPart {
             state.started = state.flight.throttle > 0.0;
             (want, state.flight, stick, was, starting, state.age, before, was_pose, led)
         };
-        self.released(host, jet, before);
-        if let Some(out) = before
+        released(host, &self.panel, jet, before);
+        // Not for one who was sent elsewhere: they are to stay there.
+        let about = |p: EntityRef| p.level(host) == level && p.position(host).is_some_and(|p| far(p, at) < ABOUT);
+        if let Some(out) = before.filter(|p| about(*p))
             && !was_grounded
             && out.vehicle(host).is_none()
             && surface.is_none_or(|h| at[1] - h > EJECT_HEIGHT)
@@ -3878,12 +4049,13 @@ impl EntityPart for JetPart {
         // Where there is a sky there is a far-off land under it.
         if led.is_some()
             && sky
+            && !nether
             && let (Some(player), Some(level)) = (player, level)
         {
             self.survey(host, level, jet, player, now, got, now[1] - surface.unwrap_or(64.0));
         }
         let moving = flight.speed > 0.0 || flight.throttle > 0.0;
-        if (moving || pilot.is_some() || age % 40 == 0) && let Some(channel) = self.panel.get() {
+        if moving || pilot.is_some() || age % 40 == 0 {
             let panel = Panel {
                 entity: jet.id(),
                 throttle: flight.throttle as f32,
@@ -3917,6 +4089,11 @@ impl EntityPart for JetPart {
                 moved,
                 heard: stick.map_or(0, |k| k.n),
             };
+            #[cfg(test)]
+            {
+                lock(&self.server).told = Some(panel);
+            }
+            let Some(channel) = self.panel.get() else { return };
             let _ = channel.send_tracking_entity(host, jet, false, &panel);
             if let Some(player) = player {
                 let _ = channel.send(host, player, &Panel { mine: true, ..panel });
@@ -4141,7 +4318,8 @@ impl EntityPart for MissilePart {
         if let Some(p) = aim.filter(|_| shot.age > 2).or(shot.lure) {
             shot.go = arms::steer(shot.go, std::array::from_fn(|i| p[i] - at[i]), arms::TURNS);
         }
-        let mut to: [f64; 3] = std::array::from_fn(|i| at[i] + shot.go[i]);
+        let mut to: [f64; 3] = std::array::from_fn(|i| at[i] + shot.go[i] + shot.kick[i]);
+        shot.kick = arms::eases(shot.kick);
         let mut wall = false;
         if let Ok(ClipOutcome::Hit(h)) = level.clip(host, at, to, ClipBlock::Collider, ClipFluid::None, CollisionContext::Entity(me)) {
             (to, wall) = (h.location, true);
@@ -4278,8 +4456,8 @@ mod tests {
         c.fly(&Sky, &|_, _| 1.0, [0.0; 2], 0.0);
         let (mut on_the_way, mut answers, mut most, mut said) = (std::collections::VecDeque::new(), std::collections::VecDeque::new(), 0, 0);
         for tick in 0..4000u32 {
-            if c.speaks_now(tick == 0) {
-                on_the_way.push_back((c.said, tick));
+            if let Some(word) = c.word(tick == 0, [false; 2]) {
+                on_the_way.push_back((word.n, tick));
                 said += 1;
             }
             if tick % 8 != 0 && let Some((n, sent)) = on_the_way.pop_front() {
@@ -4293,7 +4471,54 @@ mod tests {
         assert!(most <= 4 && said > 2600, "{most} ticks late, {said} words");
         // A server that says nothing is still told, now and then.
         c.own.as_mut().unwrap().told.heard = 1;
-        assert!((0..100).filter(|_| c.speaks_now(false)).count() >= 9);
+        assert!((0..100).filter(|_| c.word(false, [false; 2]).is_some()).count() >= 9);
+        // A short burst while it has to wait goes with the next word, and only with that.
+        assert!(c.word(false, [true, false]).is_none());
+        assert!((0..20).find_map(|_| c.word(false, [false; 2])).unwrap().fire);
+        assert!(!(0..20).find_map(|_| c.word(false, [false; 2])).unwrap().fire);
+        // On foot there is nothing to say.
+        let said = c.said;
+        c.riding = None;
+        assert!(c.word(false, [true; 2]).is_none() && c.said == said);
+    }
+
+    #[test]
+    fn a_parachute_is_no_use_to_those_who_can_fly() {
+        let mut falls = Hanging { level: None, age: 0, low: 200.0, still: 0 };
+        assert!((0..1500).all(|t| !falls.over(200.0 - f64::from(t) * 0.12)));
+        let mut hovers = Hanging { level: None, age: 0, low: 200.0, still: 0 };
+        assert_eq!((0..200).take_while(|_| !hovers.over(200.0)).count(), 40);
+    }
+
+    #[test]
+    fn the_view_stays_on_a_crash_until_its_pilot_is_back() {
+        let new = || Aftermath { left: LINGERS, ..Default::default() };
+        let mut a = new();
+        assert_eq!((0..200).take_while(|_| a.holds(false, true)).count(), LINGERS as usize - 1, "lived through it");
+        let mut a = new();
+        assert!(a.holds(false, true) && (0..500).all(|_| a.holds(true, true)), "as long as the death screen is up");
+        assert!(!a.holds(false, true), "back on their feet");
+        assert!(!new().holds(true, false), "somewhere else");
+    }
+
+    #[test]
+    fn the_tap_that_got_a_pilot_out_does_not_leave_them_sneaking() {
+        let mut c = ClientState { riding: Some(1), ..Default::default() };
+        assert!(!c.sneaks(false, false) && c.sneaks(true, false), "out");
+        (c.riding, c.spent) = (None, true);
+        assert!(!(0..99).any(|_| c.sneaks(true, false)), "on foot, with the button still down");
+        c.riding = Some(2);
+        assert!(!(0..99).any(|_| c.sneaks(true, false)), "and in the next jet");
+        assert!(!c.sneaks(false, true) && !c.sneaks(false, true) && !c.sneaks(true, false), "a look at the menu is no press");
+        assert!(!c.sneaks(false, false) && c.sneaks(true, false), "let go of and pressed it gets them out");
+    }
+
+    #[test]
+    fn the_views_show_while_they_change_and_go_again() {
+        let mut c = ClientState { announce: 60, ..Default::default() };
+        c.next_view();
+        let shown = (0..200).take_while(|_| (c.view_named > 0, c.fade()).0).count();
+        assert_eq!((c.view, shown, c.announce), (1, 50, 9));
     }
 
     #[test]
@@ -4367,9 +4592,28 @@ mod tests {
         let heard: Vec<_> = c.note([true, false]).iter().map(|q| voice::CUES[usize::from(q.which)]).collect();
         assert!(heard.contains(&"catastrophic_explosion"), "{heard:?}");
         assert!(c.blasts.len() == 1 && c.own.unwrap().pilot.lost.is_some());
-        c.note([true, true]);
+        assert!(c.note([true, true]).is_empty() && !c.heard.contains_key(&1), "its engine is silent");
         c.boom(Blast { jet: 1, size: 1.2, ..Blast::default() });
         assert!(c.blasts.len() == 1 && c.darts.is_empty(), "the server tells of the same one");
+        // A busy server hears of it late: until then the jet does not come back.
+        let word = c.word(false, [false; 2]).unwrap();
+        c.word(false, [false; 2]);
+        for t in 1..200 {
+            c.fly(&Sky, &|_, _| 1.0, [0.0; 2], f64::from(t));
+        }
+        assert!(c.own.unwrap().pilot.lost.is_some());
+        // It had it otherwise, and the jet flies on. The next crash is one again.
+        c.blasts.clear();
+        (c.own.as_mut().unwrap().told.damage, c.own.as_mut().unwrap().told.heard) = (0.0, word.n);
+        for t in 200..400 {
+            c.fly(&Sky, &|_, _| 1.0, [0.0; 2], f64::from(t));
+        }
+        c.note([false; 2]);
+        let own = c.own.as_mut().unwrap();
+        assert!(own.pilot.lost.is_none() && !own.ended);
+        own.pilot.lost = Some(0.0);
+        c.note([false; 2]);
+        assert_eq!(c.blasts.len(), 1);
     }
 
     #[test]
@@ -4394,6 +4638,10 @@ mod tests {
         assert!(next.drag == [0.0; 2] && !next.launch && !next.flare);
         let same = Stick::default().after(Some(last));
         assert!(same.launch && same.drag == last.drag, "but within a flight no press is lost");
+        let other = Stick { jet: 8, ..Default::default() }.after(Some(last));
+        assert!(!other.launch && other.drag == [0.0; 2], "nor in another jet, whose first word was lost");
+        let mut c = ClientState { riding: Some(9), ..Default::default() };
+        assert_eq!(c.word(true, [false; 2]).map(|w| w.jet), Some(9), "each word says which jet it is for");
     }
 
     #[test]
@@ -4506,7 +4754,7 @@ mod tests {
         fn water(&self, _: pilot::P) -> bool {
             false
         }
-        fn sky(&self) -> bool {
+        fn sky(&self, _: f64) -> bool {
             true
         }
     }

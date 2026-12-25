@@ -20,9 +20,13 @@ pub trait Land {
     fn bars(&self, from: P, to: P) -> Option<(P, bool)>;
     /// How high the land is there. None while it has not come.
     fn height(&self, x: f64, z: f64) -> Option<f64>;
+    /// About how high it is where it has not come, as it is seen from afar.
+    fn guess(&self, _x: f64, _z: f64) -> Option<f64> {
+        None
+    }
     fn water(&self, at: P) -> bool;
-    /// A world with a sky.
-    fn sky(&self) -> bool;
+    /// Whether there is an open sky so high up in this world.
+    fn sky(&self, high: f64) -> bool;
 }
 
 /// What the pilot does.
@@ -92,6 +96,8 @@ const LEAP: f64 = 2.05;
 const WAITS: f32 = 30.0;
 /// Ticks for the view to make up for a climbed block.
 const SETTLES: f32 = 1.6;
+/// Ticks in which the look comes up after the jet when that is held out of a dive.
+const LEVELS_OUT: f32 = 9.0;
 /// Ticks after lift-off in which the look is brought up by itself.
 const CLIMBS_OUT: f32 = 26.0;
 /// Over the hills: from here on a jet nobody steers flies level after take-off.
@@ -198,7 +204,7 @@ impl Pilot {
             side: hands.side,
             mode: hands.mode,
             high: self.at[1] >= rules::CEILING,
-            open: land.sky() && (!covered || speed > rules::LOW_SPEED),
+            open: land.sky(self.at[1]) && (!covered || speed > rules::LOW_SPEED),
             drag: if hands.stunt { hands.drag } else { [0.0; 2] },
             held: held.map(|h| h.angles(self.flight.yaw)),
             toward,
@@ -259,6 +265,13 @@ impl Pilot {
                 }
             }
         }
+        for along in 0..24 {
+            let d = f64::from(along) * 16.0;
+            let at = [self.at[0] + ahead[0] * d, self.at[2] + ahead[1] * d];
+            if let Some(h) = land.guess(at[0], at[1]).filter(|_| land.height(at[0], at[1]).is_none()) {
+                needs.push((d, if all { h + radar::CLEAR_TOLD } else { h }));
+            }
+        }
         let Some(told) = told else { return needs };
         for (i, h) in told.heights.iter().enumerate() {
             let Some(h) = h else { continue };
@@ -282,28 +295,36 @@ impl Pilot {
         let (radar, fast) = (rules::tuning(self.flight.mode).radar, self.flight.speed > rules::LOW_SPEED);
         self.guided = false;
         let along = v[0].hypot(v[2]);
-        let asked = v[1];
+        let (asked, speed, ahead) = (v[1], self.flight.speed, rules::forward(self.flight.yaw, 0.0));
+        // Held out of a dive, it goes forward with what the dive had.
+        let level = |climb: f64| if asked < 0.0 && climb > asked { (speed.powi(2) - climb.powi(2)).max(0.0).sqrt().max(along) } else { along };
+        let mut on = along;
         if self.grounded || self.at[1] >= rules::CEILING + 60.0 {
             self.guide = radar::Guide::default();
         } else if fast && radar {
             let needs = self.needs(land, told, true);
             let climb = self.guide.climb(self.at[1], self.flight.speed, asked, needs.into_iter(), dt);
             self.guided = (climb - asked).abs() > 0.5;
-            if asked < 0.0 && climb > asked {
-                // Held out of a dive, it goes forward with what the dive had.
-                let level = (self.flight.speed.powi(2) - climb.powi(2)).max(0.0).sqrt().max(along);
-                let f = rules::forward(self.flight.yaw, 0.0);
-                (v[0], v[2]) = (f[0] * level, f[2] * level);
-            }
-            v[1] = climb;
+            (v[1], on) = (climb, level(climb));
         } else {
             self.guide = radar::Guide::default();
             let needs = self.needs(land, told, false);
-            v[1] = radar::lift(self.at[1], along, asked, needs.into_iter());
+            let climb = radar::lift(self.at[1], along, asked, needs.iter().copied());
+            // The faster it goes on, the sooner the land ahead of it comes.
+            v[1] = radar::lift(self.at[1], level(climb), climb, needs.into_iter());
             self.guided = v[1] > asked + 0.3;
+            on = level(v[1]);
+        }
+        if on > along {
+            (v[0], v[2]) = (ahead[0] * on, ahead[2] * on);
         }
         let off = if self.guided {
-            let path = -(v[1].atan2(along.max(1.0)).to_degrees()) as f32;
+            let path = -(v[1].atan2(on.max(1.0)).to_degrees()) as f32;
+            // Out of a dive the look comes up with the jet, not to stare at the ground from then on.
+            let look = self.aim.look.angles(self.flight.yaw)[1];
+            if look > path.max(2.0) {
+                self.aim.look = self.aim.look.pull((path.max(2.0) - look) * part(dt, LEVELS_OUT), 0.0);
+            }
             (path - self.flight.pitch).clamp(-60.0, 60.0)
         } else {
             0.0
@@ -541,7 +562,7 @@ mod tests {
         fn water(&self, at: P) -> bool {
             at[1] < self.sea
         }
-        fn sky(&self) -> bool {
+        fn sky(&self, _: f64) -> bool {
             true
         }
     }
@@ -566,6 +587,74 @@ mod tests {
     }
     fn full(mode: u8) -> Hands {
         Hands { push: 1.0, mode, ..Hands::default() }
+    }
+
+    #[test]
+    fn a_loop_by_finger_goes_round_with_the_finger() {
+        let up = |p: &Pilot| p.turn.apply([0.0, 1.0, 0.0])[1];
+        for (mode, over_by, round_by) in [(0, 24, 48), (1, 24, 48), (2, 32, 100), (3, 32, 100)] {
+            for pull in [5.0f32, 9.0] {
+                let mut p = cruising(400.0, mode);
+                let hands = |down| Hands { drag: [0.0, down], stunt: true, mode, ..Hands::default() };
+                let mut over = None;
+                let round = (0..200).find(|&t| {
+                    fly(&mut p, &plain(), hands(-pull), 1);
+                    over = over.or((up(&p) < -0.9).then_some(t));
+                    over.is_some() && up(&p) > 0.95
+                });
+                assert!(over.is_some_and(|t| t < over_by), "mode {mode}, finger {pull}: upside down at {over:?}");
+                assert!(round.is_some_and(|t| t < round_by), "mode {mode}, finger {pull}: round at {round:?}");
+                // The finger is lifted, and nothing is left to do soon after.
+                fly(&mut p, &plain(), hands(0.0), 7);
+                let nose = p.turn;
+                fly(&mut p, &plain(), hands(0.0), 5);
+                let moved = super::super::aim::angle(nose.ahead(), p.turn.ahead());
+                assert!(moved < 3.0, "mode {mode}, finger {pull}: still turns by {moved}");
+            }
+        }
+    }
+
+    /// A plain that has not come yet, and is seen from afar.
+    struct Haze(f64);
+    impl Land for Haze {
+        fn solids(&self, _: P, _: P) -> Vec<[P; 2]> {
+            Vec::new()
+        }
+        fn bars(&self, _: P, _: P) -> Option<(P, bool)> {
+            None
+        }
+        fn height(&self, _: f64, _: f64) -> Option<f64> {
+            None
+        }
+        fn guess(&self, _: f64, _: f64) -> Option<f64> {
+            Some(self.0)
+        }
+        fn water(&self, _: P) -> bool {
+            false
+        }
+        fn sky(&self, _: f64) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn a_dive_at_full_speed_never_goes_under_land_that_has_yet_to_come() {
+        for down in [20.0, 48.0, 75.0] {
+            let turn = Turn::new(0.0, down, 0.0);
+            let mut p = Pilot::new([0.0, 700.0, 0.0], Flight { throttle: 1.0, speed: 33.0, burner: true, armed: true, mode: 2, pitch: down, ..Default::default() }, false);
+            (p.turn, p.aim.look) = (turn, turn);
+            let (mut low, mut last, mut slow) = (f64::INFINITY, p.at, f64::INFINITY);
+            for _ in 0..260 {
+                p.fly(&Haze(63.0), None, Hands { push: 1.0, mode: 2, ..Hands::default() }, 1.0 / 3.0);
+                low = low.min(p.at[1]);
+                last = p.at;
+                slow = slow.min(p.go.iter().map(|v| v * v).sum::<f64>().sqrt());
+            }
+            assert!((68.0..90.0).contains(&low), "{down} down: {low}");
+            assert!(slow > 30.0, "{down} down: as slow as {slow} on its way out");
+            let look = p.aim.look.angles(0.0)[1];
+            assert!(look < 12.0 && p.lost.is_none() && p.speed() > 25.0, "{down} down: looks {look} at {last:?}");
+        }
     }
 
     #[test]
