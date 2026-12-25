@@ -12,7 +12,7 @@
 
 <img src=".github/media/sunset.webp" alt="The Raptor races into the sunset with its afterburner on" width="100%">
 
-<sub>670 blocks a second, filmed in the real game.</sub>
+670 blocks a second, filmed in the real game.
 
 [![Version 2.1.0](https://img.shields.io/badge/version-2.1.0-2fb7ff?style=for-the-badge)](CHANGELOG.md)
 ![Minecraft 26.3](https://img.shields.io/badge/minecraft-26.3-3f8f3a?style=for-the-badge)
