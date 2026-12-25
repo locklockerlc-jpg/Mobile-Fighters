@@ -1,0 +1,16 @@
+name: 💡 I have an idea
+description: Something you would like the mod to have, or to do better.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What is your idea?
+      placeholder: It would be great if the jet could ...
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What would it be good for?
+      description: Tell me what you want to do in the game that you can't do now.

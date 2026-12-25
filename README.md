@@ -1,69 +1,98 @@
 <div align="center">
 
-<img src="icon.gif" alt="Mobile Fighters" width="256">
+<img src="icon.gif" alt="Mobile Fighters: an F-22 Raptor dodges the lightning in a thunderstorm" width="380">
 
 # Mobile Fighters
 
-**Fly an F-22 Raptor in Minecraft on your phone.**
+### Fly an F-22 Raptor in Minecraft, on your phone.
 
-![Version](https://img.shields.io/badge/version-2.0.0-e8a33d)
-![Minecraft](https://img.shields.io/badge/minecraft-26.3-5b8c3e)
-![Made for Starling](https://img.shields.io/badge/made_for-Starling-7a3f8f)
-![Rust](https://img.shields.io/badge/written_in-Rust-b7410e)
-[![MIT license](https://img.shields.io/badge/license-MIT-3b6ea5)](LICENSE)
+[![Version 2.0.1](https://img.shields.io/badge/version-2.0.1-2fb7ff?style=for-the-badge)](CHANGELOG.md)
+![Minecraft 26.3](https://img.shields.io/badge/minecraft-26.3-3f8f3a?style=for-the-badge)
+![Made for Starling](https://img.shields.io/badge/made_for-Starling-8a4bd6?style=for-the-badge)
+[![Tests](https://img.shields.io/github/actions/workflow/status/locklockerlc-jpg/Mobile-Fighters/check.yml?branch=main&style=for-the-badge&label=tests)](https://github.com/locklockerlc-jpg/Mobile-Fighters/actions/workflows/check.yml)
+[![MIT license](https://img.shields.io/badge/license-MIT-44546a?style=for-the-badge)](LICENSE)
 
-Made by **looblca** for [Starling](https://github.com/starling-client/starling), with jet controls in place of the
-touch buttons.
+[**Install**](#-install) · [**First flight**](#-your-first-flight) · [**Controls**](#-controls) · [**Questions**](#-questions) · [**What's new**](CHANGELOG.md)
 
-[Features](#-features) · [Install](#-install) · [Get a jet](#%EF%B8%8F-get-a-jet) · [Controls](#-controls-while-flying) · [Credits](#-credits)
+<img src=".github/media/sunset.webp" alt="The Raptor races into the sunset with its afterburner on" width="100%">
 
-<img src="page/sunset.jpg" alt="The F-22 Raptor flies into the sunset with its afterburner on">
+<sub>670 blocks a second, into the sunset. Every clip on this page is from the real game.</sub>
 
 </div>
 
-## ✨ Features
+Mobile Fighters puts a jet in your pocket. Climb in, push the stick up, and Starling's touch buttons turn into jet
+controls: missiles, flares, a cannon, six cameras and an ejection seat. Made by **looblca** for
+[Starling](https://github.com/starling-client/starling).
 
-- ⚡ **Very fast.** You start in Realistic, which reaches 670 blocks a second. There are Slow and Fast modes too, and a terrain radar that holds you clear of the ground if you want it.
-- 🕹️ **Two ways to steer.** Easy: drag, and the jet banks and flies where you point. Stunt: your finger rolls and loops it.
-- 📱 **No waiting.** Your own phone flies the jet, so it moves with your finger, and missiles leave as you press.
-- 🌍 **Land to the horizon.** The jet is faster than the world can load. Until the real blocks are there, the same hills, seas and forests are drawn ahead of you in a simpler way. Your world itself is never changed.
-- 🚀 **Weapons.** A cannon, homing missiles, and flares that draw missiles away.
-- 🎥 **Six cameras.** Chase, Far, Steady, Wing, Front and Fly-by.
-- 🔊 **Sound that follows the flight.** The engine, the air, a boom at the speed of sound, and a cockpit voice that warns you.
-- 🔥 **Effects.** Afterburner flames, vapour, contrails, air show smoke, an ejection seat with a parachute, and explosions that light up the land and leave a crater.
+## 🎬 See it fly
 
-| | |
-|:---:|:---:|
-| <img src="page/wing.jpg" alt="The F-22 Raptor from the side, over islands"> | <img src="page/flares.jpg" alt="Flares leave the jet at dusk"> |
+<div align="center">
+
+<img src=".github/media/stunts.webp" alt="The jet rolls and loops with red smoke" width="400">
+<img src=".github/media/night.webp" alt="The jet dives on an airfield at dusk, fires missiles and climbs away, dropping flares" width="400">
+
+<b>Stunts</b> with smoke in the sky, and <b>dogfights</b> with homing missiles and flares.
+
+<img src=".github/media/controls.webp" alt="Two thumbs fly the jet with the touch buttons" width="400">
+<img src=".github/media/flyby.webp" alt="The jet races past the camera" width="400">
+
+<b>Made for thumbs</b> (the white circles are the fingers), and <b>six cameras</b>: this one is Fly-by.
+
+</div>
+
+## ✨ What's in it
+
+- ⚡ **Very fast.** Up to 670 blocks a second. That is a real F-22's top speed.
+- 🕹️ **Two ways to steer.** In **Easy** you drag and the jet flies where you point. In **Stunt** you roll and loop it by hand.
+- 🌍 **Land to the horizon.** The jet outruns the loading of the world, so the hills, seas and forests ahead are drawn before their blocks arrive.
+- 🚀 **Weapons.** A cannon, six homing missiles and eight sets of flares. They refill by themselves.
+- 💥 **Explosions** that light up the land and leave a crater.
+- 🔊 **Sound that follows the flight.** The engine, the wind, a sonic boom, and a cockpit voice that shouts "Pull up!"
+- 🪂 **An ejection seat** with a parachute, for when it goes wrong.
+- 🎨 **Air show smoke** in white, red, blue or yellow.
+
+### How fast?
+
+| Mode | Top speed | Good for |
+|---|---|---|
+| Slow | 26 blocks a second | Learning, and landing |
+| Fast | 72 blocks a second | Stunts and fights near home |
+| **Realistic** (you start here) | **670 blocks a second** | Crossing the world |
+| Realistic + radar | 670 blocks a second | The same, with a radar that holds you clear of the ground |
 
 ## 📲 Install
 
-1. Download the `.smod` file from [Releases](https://github.com/locklockerlc-jpg/Mobile-Fighters/releases/latest), and add it to Starling.
-2. Tap **Options > Mods > Compile**, and wait for it to finish.
+You need [Starling](https://github.com/starling-client/starling) on a 64-bit phone, in a version that runs Minecraft 26.3 mods.
+
+1. Download the newest `.smod` file from [Releases](https://github.com/locklockerlc-jpg/Mobile-Fighters/releases/latest), and add it to Starling.
+2. Tap **Options > Mods > Compile**, and wait until it is done. The first time takes a few minutes.
 3. Restart the game.
 
-It needs a 64-bit ARM phone and a Starling version that runs Minecraft 26.3 mods.
+## 🛫 Your first flight
 
-## 🛠️ Get a jet
+1. **Get a jet.** In creative, it is in **Tools & Utilities**. In survival, craft it:
 
-In creative, it is in **Tools & Utilities**. In survival, craft it:
+   <table>
+   <tr align="center"><td></td><td>Iron block</td><td></td></tr>
+   <tr align="center"><td>Iron block</td><td>Redstone block</td><td>Iron block</td></tr>
+   <tr align="center"><td>Blaze powder</td><td>Ender pearl</td><td>Blaze powder</td></tr>
+   </table>
 
-| | | |
-|:---:|:---:|:---:|
-| | Iron block | |
-| Iron block | Redstone block | Iron block |
-| Blaze powder | Ender pearl | Blaze powder |
-
-Use it on the ground to park the jet, then tap the jet to climb in.
+2. **Park it** on a long, flat place, and tap the jet to climb in.
+3. **Hold the stick up.** The nose lifts by itself when you are fast enough.
+4. **Drag the screen** to steer. Keep holding the stick up for the afterburner.
+5. **To land,** pull the stick down to slow down, and come in flat and gently. The wheels come out by themselves.
 
 > [!WARNING]
-> Crashes and missiles break blocks, so be careful near your builds.
+> Crashes and missiles break blocks. Keep away from builds you love.
 
-## 🎮 Controls while flying
+## 🎮 Controls
+
+While you fly, the buttons show jet icons.
 
 | Button | What it does |
 |---|---|
-| Stick up | More power. Hold it to take off, and for the afterburner |
+| Stick up | More power. Keep holding it for the afterburner |
 | Stick down | Less power, and brakes on the ground |
 | Stick left or right | Roll |
 | Drag the screen | Steer |
@@ -72,17 +101,58 @@ Use it on the ground to park the jet, then tap the jet to climb in.
 | Use | Flares |
 | Sprint | Speed mode |
 | Sneak | Eject |
-| Perspective | Change camera |
+| Perspective | Camera |
 | Inventory | Flight menu: speed, controls, camera, smoke, bag |
 
-The buttons show jet icons while you fly. The game remembers your choices, and they are also in **Options > Mods**,
-together with switches for the camera shake, the cockpit voice, and the land that is drawn before it loads.
+The game remembers what you choose. The same choices are in **Options > Mods**, with switches for the camera shake, the
+cockpit voice, and the land that is drawn before it loads.
 
-<img src="page/controls.jpg" alt="The flight controls">
+## 💬 Questions
 
-## 🐛 Found a bug?
+<details>
+<summary><b>Why does the ground look simpler when I go fast?</b></summary>
+<br>
 
-There may be some. [Tell me about it](https://github.com/locklockerlc-jpg/Mobile-Fighters/issues), with your phone and Starling version.
+The jet is faster than your phone can load the world. Until the real blocks are there, a simpler picture of the same
+land is drawn. **It is only a picture, and never changes your world.** Slow down and the real blocks come in. You can
+switch it off in **Options > Mods**, under "Draw land before it loads".
+</details>
+
+<details>
+<summary><b>It stutters on my phone. What can I do?</b></summary>
+<br>
+
+Lower the render distance, and switch off "Draw land before it loads" in **Options > Mods**. Flying in Fast in place of
+Realistic helps too, because less of the world has to load.
+</details>
+
+<details>
+<summary><b>Can I fly with friends?</b></summary>
+<br>
+
+Yes. Everyone needs the same version of the mod, and so does the server, or the friend whose world you play in.
+</details>
+
+<details>
+<summary><b>Is there a version for Java or Bedrock?</b></summary>
+<br>
+
+No. Mobile Fighters is written in Rust for Starling and [Sunrise](https://github.com/sunrise-org/sunrise), and their mods
+don't run on Java or Bedrock. On Java Edition, try [SKY ACES](https://www.curseforge.com/minecraft/mc-mods/fighter-jets-overhaul)!
+</details>
+
+<details>
+<summary><b>Something is broken!</b></summary>
+<br>
+
+[Fill in the bug form](https://github.com/locklockerlc-jpg/Mobile-Fighters/issues/new?template=bug.yml). A screenshot or a
+screen recording helps a lot.
+</details>
+
+## 🤝 Help out
+
+Ideas, bug reports and cool pictures are welcome in the [issues](https://github.com/locklockerlc-jpg/Mobile-Fighters/issues/new/choose).
+If you want to change the code, start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## 🙏 Credits
 
@@ -90,7 +160,8 @@ Inspired by [SKY ACES](https://www.curseforge.com/minecraft/mc-mods/fighter-jets
 Fighters is a separate mod and uses none of its files.
 
 The code, model, paint and sounds were made for this mod with the help of AI. The cockpit voice was made with
-[Flite](https://github.com/festvox/flite), a free speech program from Carnegie Mellon University.
+[Flite](https://github.com/festvox/flite), a free speech program from Carnegie Mellon University. The letters in the icon
+are cut from the font [Exo 2](https://fonts.google.com/specimen/Exo+2).
 
 Fan-made. Not connected to SKY ACES, Lockheed Martin, the US Air Force, Mojang or Microsoft.
 

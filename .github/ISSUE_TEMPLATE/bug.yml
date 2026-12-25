@@ -1,0 +1,56 @@
+name: 🐛 Something is broken
+description: The jet, the buttons, the sound or the pictures do something they should not.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for telling me! The more you can fill in, the faster I can fix it.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, and what went wrong? Add a screenshot or a screen recording if you can.
+      placeholder: I fired a missile while turning left, and ...
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Your phone
+      placeholder: For example, Galaxy S26+
+    validations:
+      required: true
+  - type: input
+    id: mod
+    attributes:
+      label: Mobile Fighters version
+      description: It is in the file's name, and in Starling's list of mods.
+      placeholder: For example, 2.0.1
+    validations:
+      required: true
+  - type: input
+    id: starling
+    attributes:
+      label: Starling version
+      placeholder: You can find it in the launcher
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where were you playing?
+      options:
+        - My own world
+        - A friend's world
+        - A server
+  - type: dropdown
+    id: often
+    attributes:
+      label: How often does it happen?
+      options:
+        - Every time
+        - Sometimes
+        - It happened once
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: Other mods you have on, your speed mode, your camera, or an error message.
