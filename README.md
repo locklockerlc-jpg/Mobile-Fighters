@@ -162,7 +162,7 @@ If you want to change the code, start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 <div align="center">
 
-<img src=".github/media/claude.gif" alt="The Claude logo glows, pulls its rays in and bursts open again" width="200">
+<p><img src=".github/media/claude.gif" alt="The Claude logo glows, pulls its rays in and bursts open again" width="200"></p>
 
 **looblca** had the idea, flies it on a real phone, and decides what goes in.<br>
 [**Claude Opus 5.6**](https://claude.com/claude-code), an AI by Anthropic, builds it.
