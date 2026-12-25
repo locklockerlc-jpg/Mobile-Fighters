@@ -64,9 +64,12 @@ controls: missiles, flares, a cannon, six cameras and an ejection seat. Made by 
 
 You need [Starling](https://github.com/starling-client/starling) on a 64-bit phone, in a version that runs Minecraft 26.3 mods.
 
-1. Download the newest `.smod` file from [Releases](https://github.com/locklockerlc-jpg/Mobile-Fighters/releases/latest), and add it to Starling.
+1. Download [**mobile-fighters-2.0.2.smod**](https://github.com/locklockerlc-jpg/Mobile-Fighters/raw/starling/mobile-fighters-2.0.2.smod), and add it in Starling under **Installed > Import**.
 2. Tap **Options > Mods > Compile**, and wait until it is done. The first time takes a few minutes.
 3. Restart the game.
+
+> Take this file, not the one under Releases. That one is made for the Sunrise mod store, and Starling 0.9.3 cannot read
+> it yet: it says ``unknown field `game` ``.
 
 ## 🛫 Your first flight
 
