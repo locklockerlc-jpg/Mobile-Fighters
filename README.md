@@ -6,7 +6,7 @@
 
 ### Fly an F-22 Raptor in Minecraft, on your phone or your PC.
 
-**For Starling and Sunrise. Not for Java or Bedrock.**
+**For Starling and Sunrise.<br>Not for Java or Bedrock.**
 
 <a href="#-install-on-your-phone"><img src=".github/media/phone-button.webp" alt="Install on your phone: 4 easy steps" width="640"></a>
 
