@@ -12,7 +12,7 @@
 
 <img src=".github/media/sunset.webp" alt="The Raptor races into the sunset with its afterburner on" width="100%">
 
-<sub>670 blocks a second, into the sunset. Every clip on this page is from the real game.</sub>
+<sub>670 blocks a second, filmed in the real game.</sub>
 
 [![Version 2.1.0](https://img.shields.io/badge/version-2.1.0-2fb7ff?style=for-the-badge)](CHANGELOG.md)
 ![Minecraft 26.3](https://img.shields.io/badge/minecraft-26.3-3f8f3a?style=for-the-badge)
@@ -44,7 +44,8 @@ only copy one link.
 https://github.com/locklockerlc-jpg/Mobile-Fighters/raw/downloads/mobile-fighters-phone.smod
 ```
 
-Tap the two small squares next to it, or hold your finger on it.
+Tap the two small squares next to it. You don't see them? Hold your finger on
+[**this link**](https://github.com/locklockerlc-jpg/Mobile-Fighters/raw/downloads/mobile-fighters-phone.smod), and choose to copy it.
 
 ### 2️⃣ Paste it in Starling
 
