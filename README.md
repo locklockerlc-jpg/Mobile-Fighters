@@ -1,4 +1,5 @@
-# Mobile Fighters for Starling
+# Mobile Fighters 2.0.2 for Starling
 
-The mod as a file that [Starling](https://github.com/starling-client/starling) can import. How to install it is in the
-[README](https://github.com/locklockerlc-jpg/Mobile-Fighters#-install).
+**There is a newer version, for phones and PCs: [get it here](https://github.com/locklockerlc-jpg/Mobile-Fighters#-install).**
+
+This page only keeps the old file, so that old links still work.
