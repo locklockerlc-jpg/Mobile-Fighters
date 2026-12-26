@@ -111,11 +111,16 @@ pub fn thrust(go: [f64; 3], age: u32) -> [f64; 3] {
     way.map(|v| v * if age < 40 { (speed + 0.35).max(4.5) } else { speed })
 }
 
-/// How the `n`th missile is thrown out of the bay, in the jet's own frame: to its sides by turns, where
-/// its pilot sees it go, and down. That much in its first tick, and less and less after.
-pub fn thrown(n: u8) -> [f64; 3] {
-    [if n % 2 == 0 { 0.8 } else { -0.8 }, -0.42, 0.0]
+/// Where the `n`th missile leaves the bay of a jet so far `above` the land, in the jet's own frame,
+/// and how it is thrown: to the sides by turns, where its pilot sees it go, and down. That much in
+/// its first tick, and less and less after. Close to the ground there is no room for that: from the
+/// wheels it goes straight out over the runway, not into it.
+pub fn thrown(n: u8, above: f64) -> ([f64; 3], [f64; 3]) {
+    let room = (above / CLEAR).clamp(0.0, 1.0);
+    ([0.0, 0.8 - 0.6 * room, 3.0], [if n % 2 == 0 { 0.8 } else { -0.8 }, -0.42 * room, 0.0])
 }
+/// Blocks above the land from where on a missile is thrown down as far as it goes.
+const CLEAR: f64 = 3.0;
 
 /// What is left of that a tick later.
 pub fn eases(kick: [f64; 3]) -> [f64; 3] {
@@ -227,7 +232,7 @@ mod tests {
     #[test]
     fn the_pilots_own_missile_leaves_at_once_and_goes_where_the_seeker_says() {
         // Ahead of a jet at full speed from its first tick on.
-        let mut d = Dart::new(1, [0.0; 3], [0.0, 0.0, leaves(33.5)], thrown(1), None);
+        let mut d = Dart::new(1, [0.0; 3], [0.0, 0.0, leaves(33.5)], thrown(1, 100.0).1, None);
         for tick in 1..BURNS {
             assert!(d.fly(Some([500.0, 0.0, 0.0])), "it goes straight on without a lock");
             assert!(d.at[2] > 33.5 * f64::from(tick) && d.at[0] < 0.0);
@@ -236,7 +241,7 @@ mod tests {
         assert!(!d.fly(None), "it burns out");
         // After something that crosses, and not after what the seeker is turned to next.
         let mut mark = [60.0, 10.0, 160.0];
-        let mut d = Dart::new(2, [0.0; 3], [0.0, 0.0, leaves(3.0)], thrown(2), Some(mark));
+        let mut d = Dart::new(2, [0.0; 3], [0.0, 0.0, leaves(3.0)], thrown(2, 100.0).1, Some(mark));
         let mut ticks = 0;
         while d.fly(Some(if ticks < 12 { mark } else { [-500.0, 0.0, 0.0] })) {
             if ticks < 12 {
@@ -245,6 +250,19 @@ mod tests {
             ticks += 1;
         }
         assert!(ticks < 60 && (0..3).all(|i| (d.at[i] - mark[i]).abs() < 12.0), "{ticks} {:?} {mark:?}", d.at);
+    }
+
+    #[test]
+    fn a_missile_never_goes_into_the_ground_it_is_fired_over() {
+        for cm in 0..1000 {
+            let above = f64::from(cm) / 100.0;
+            let (bay, kick) = thrown(0, above);
+            let mut d = Dart::new(1, [bay[0], above + bay[1], bay[2]], [0.0, 0.0, leaves(1.0)], kick, None);
+            while d.fly(None) {
+                assert!(d.at[1] > 0.5, "from {above} up it is {} above the ground", d.at[1]);
+            }
+        }
+        assert_eq!(thrown(1, -40.0), thrown(1, 0.0), "under a roof the land is above");
     }
 
     #[test]

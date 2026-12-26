@@ -2,6 +2,15 @@
 
 What is new in each version, newest first.
 
+## Not released yet
+
+**Fixed**
+
+- After you ejected, the parachute could vanish in mid-air. Now it holds until you are on the ground.
+- A missile fired while the jet still rolled on the runway blew up under it.
+- Crashes and missiles now leave your blocks alone when the game rule `mob_griefing` is off.
+- The parachute no longer takes away a slow falling potion of your own.
+
 ## 2.1.0 (25 December 2026)
 
 **Now for PCs, too**, next to the phone version:

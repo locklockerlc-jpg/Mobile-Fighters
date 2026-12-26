@@ -254,7 +254,8 @@ class Game:
         return self.do("status")["heard"].get("mobile_fighters:" + sound, 0)
 
     def falls_softly(self):
-        return any(e["id"].endswith("slow_falling") for e in self.do("effects")["effects"]["active"])
+        """The ticks left of a slow fall: a parachute has 6000 at most."""
+        return next((e["duration_ticks"] for e in self.now()["player"]["effects"] if e["id"].endswith("slow_falling")), 0)
 
     def wait(self, ticks):
         self.do(f"wait {max(1, round(ticks))}")
@@ -725,7 +726,7 @@ def test_eject(game, field):
     yield out is not None, "holding it gets the pilot out"
     # Longer than the slowest answer to anything: whoever still hangs on it then does so to the ground.
     game.wait(60)
-    yield game.falls_softly(), "3 seconds later the parachute is still open"
+    yield game.falls_softly() > 0, "3 seconds later the parachute is still open"
     # Home, still in the air: the land out there may be a sea.
     game.cheat("effect give @s minecraft:instant_health 1 5")
     game.go(field.x + 0.5, Field.HIGH + 12, 40)
@@ -742,13 +743,19 @@ def test_potion(game, field):
     pilot = Pilot(game)
     pilot.take_off(12)
     game.cheat("effect give @s minecraft:slow_falling 900 0")
-    pilot.key("shift", 30)
+    game.do("key shift down")
+    # A slow computer shows its pilot in the jet for seconds after they are out.
+    out = pilot.until(lambda n: game.do("status")["riding"] is None, 10)
+    game.do("key shift up")
     game.do("key w up")
-    yield game.do("status")["riding"] is None and game.falls_softly(), "the pilot is out, and has it still"
+    yield out is not None, "holding Shift gets the pilot out, in Creative too"
+    game.wait(60)
+    left = game.falls_softly()
+    yield left and left <= 6000, "3 seconds later they hang from the parachute, and the potion waits"
     game.go(field.x + 0.5, Field.HIGH + 4, 40)
     pilot.until(lambda n: game.now()["player"]["on_ground"], 20)
     game.wait(60)
-    yield game.falls_softly(), "a potion of 15 minutes is still there after landing"
+    yield game.falls_softly() > 15000, "a potion of 15 minutes is still there after landing"
 
 
 def test_missile(game, field):

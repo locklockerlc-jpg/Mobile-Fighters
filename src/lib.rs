@@ -1139,14 +1139,15 @@ impl ClientState {
         self.darts.retain_mut(|d| d.fly(mark));
         if went {
             let turn = own.pilot.drawn();
-            let place = turn.apply([0.0, 0.2 - hitbox::AXIS, 3.0]);
+            let (bay, kick) = arms::thrown(own.fired[0], own.pilot.above);
+            let place = turn.apply([bay[0], bay[1] - hitbox::AXIS, bay[2]]);
             let at = own.pilot.shown();
             let go = turn.ahead().map(|v| v * arms::leaves(own.pilot.speed()));
             self.serial = self.serial.wrapping_add(1);
             // Told from the entities of the game, whose ids count up from nothing.
             let id = (jet ^ self.serial.rotate_left(16)) | 1 << 31;
             let at = std::array::from_fn(|i| at[i] + place[i] + if i == 1 { hitbox::AXIS } else { 0.0 });
-            let kick = turn.apply(arms::thrown(own.fired[0]));
+            let kick = turn.apply(kick);
             self.darts.push(arms::Dart::new(id, at, go, kick, mark.filter(|_| own.told.lock >= 1.0)));
         }
         // The server's own of them.
@@ -1259,27 +1260,48 @@ impl ClientState {
     }
 }
 
-/// Someone under a parachute: for how many ticks, how low they are by now, and how long they have
-/// not come any lower.
-#[derive(Clone, Copy, Debug)]
+/// Someone under a parachute: for how many ticks, from where, how low they are by now, and how long
+/// they have not come any lower.
+#[derive(Clone, Debug)]
 struct Hanging {
     /// The world they hang in.
     level: Option<LevelRef>,
     age: u32,
+    from: f64,
     low: f64,
     still: u32,
+    /// A slow fall they had of their own, from a potion: they get back what is left of it.
+    own: Option<ActiveEffect>,
 }
 
 impl Hanging {
-    /// A tick on, at a height. True once it is of no more use: nobody hangs in the air for long
-    /// but those who can fly.
-    fn over(&mut self, high: f64) -> bool {
+    fn new(level: Option<LevelRef>, from: f64, own: Option<ActiveEffect>) -> Self {
+        Self { level, age: 0, from, low: from, still: 0, own }
+    }
+
+    /// A tick on, at a height. True once it is of no more use. Nobody hangs in the air for long but
+    /// those who can fly (`flies`), or whose game says that they `stand`. For anyone else a height
+    /// that stays the same is only a game that has not been heard of for a while.
+    fn over(&mut self, high: f64, flies: bool, stand: bool) -> bool {
         self.age += 1;
         self.still = if high < self.low - 0.01 { 0 } else { self.still + 1 };
         self.low = self.low.min(high);
-        self.still > 40 || self.age > 6000
+        // Before they fall, their game still says that they stand: in the cockpit, on the runway.
+        let sure = flies || stand && self.low < self.from - 0.5;
+        self.still > if sure { 40 } else { 200 } || self.age > PARACHUTE
+    }
+
+    /// What is left of their own slow fall.
+    fn rest(&self) -> Option<ActiveEffect> {
+        let mut own = self.own.clone()?;
+        if own.duration >= 0 {
+            own.duration = own.duration.saturating_sub_unsigned(self.age);
+        }
+        (own.duration == -1 || own.duration > 0).then_some(own)
     }
 }
+/// Ticks a parachute holds at most.
+const PARACHUTE: u32 = 6000;
 
 /// The view of a crash, held when the jet is gone: until its pilot is back on their feet.
 #[derive(Clone, Copy, Debug, Default)]
@@ -1392,6 +1414,12 @@ fn pose(host: &dyn Host, jet: EntityRef, roll: f32) -> Option<hitbox::Pose> {
 
 /// The effect that holds a parachute's rider up.
 const SOFT: &str = "minecraft:slow_falling";
+
+/// Whether someone whose feet are `at` has solid ground right under them.
+fn stands(host: &dyn Host, level: LevelRef, [x, y, z]: [f64; 3]) -> bool {
+    let under = [x - 0.3, y - 0.15, z - 0.3, x + 0.3, y + 0.01, z + 0.3];
+    matches!(level.visit_block_collisions(host, under, &mut |_| ControlFlow::Break(())), Some(ControlFlow::Break(())))
+}
 
 /// Tells the last pilot that they are out.
 fn released(host: &mut dyn ServerHost, channel: &OnceLock<ToClient<Panel>>, jet: EntityRef, pilot: Option<EntityRef>) {
@@ -1619,15 +1647,23 @@ impl Mod {
             if !about && !began {
                 continue;
             }
-            let high = who.position(host).map_or(f64::MAX, |at| at[1]);
-            let (over, fresh) = lock(&self.server).chutes.get_mut(&who).map_or((true, false), |h| (h.over(high), h.age <= 5));
-            let landed = about && !fresh && (who.on_ground(host) != Some(false) || who.is_in_water(host) == Some(true));
+            let place = who.position(host);
+            let high = place.map_or(f64::MAX, |at| at[1]);
+            let flies = host.living(who).and_then(|l| l.player(host)).and_then(|p| p.abilities(host)).is_some_and(|a| a.flying);
+            let stand = who.on_ground(host) == Some(true);
+            let (over, fresh) = lock(&self.server).chutes.get_mut(&who).map_or((true, false), |h| (h.over(high, flies, stand), h.age <= 5));
+            // The ground is looked for here. What the pilot's game says of it is at times still from
+            // when they climbed in, and would take the parachute away high up.
+            let landed = about && !fresh && (place.is_none_or(|at| stands(host, here, at)) || who.is_in_water(host) == Some(true));
             if !(over || landed || !began || who.vehicle(host).is_some()) {
                 continue;
             }
-            lock(&self.server).chutes.remove(&who);
-            if let (Some(living), Some(key)) = (host.living(who), host.effect_key(SOFT)) {
-                let _ = living.remove_effect(host, key);
+            let own = lock(&self.server).chutes.remove(&who).and_then(|h| h.rest());
+            if let (Some(living), Some(key)) = (host.living(who), host.effect_key(SOFT))
+                && living.remove_effect(host, key)
+                && let Some(own) = own
+            {
+                let _ = living.add_effect(host, &own);
             }
             tell(host, &self.chute, who, Chute { who: who.id(), open: false });
         }
@@ -2719,7 +2755,9 @@ impl Hooks for Mod {
             }
             let booms: Vec<_> = lock(&self.server).booms.extract_if(.., |b| b.0 == event.level).collect();
             for (level, at, power) in booms {
-                let _ = level.explode(host, None, at, power, false, ExplosionInteraction::Block, ExplosionSettings::default());
+                // Blocks break only where the world's mob_griefing rule lets them: that is how the
+                // owner of a world keeps what is built in it.
+                let _ = level.explode(host, None, at, power, false, ExplosionInteraction::Mob, ExplosionSettings::default());
             }
         }
     }
@@ -3363,8 +3401,9 @@ impl JetPart {
     }
 
     /// The seeker looks ahead, the pilot's presses are acted on, and the bays filled. What the
-    /// pilot is shown of it.
-    fn fight(&self, host: &mut dyn ServerHost, jet: EntityRef, pilot: Option<EntityRef>, stick: Stick, pose: hitbox::Pose, go: [f64; 3], rest: bool) -> (f32, [f64; 3]) {
+    /// pilot is shown of it. The jet is so far `above` the land.
+    #[allow(clippy::too_many_arguments)]
+    fn fight(&self, host: &mut dyn ServerHost, jet: EntityRef, pilot: Option<EntityRef>, stick: Stick, pose: hitbox::Pose, go: [f64; 3], rest: bool, above: f64) -> (f32, [f64; 3]) {
         let aim = rules::forward(pose.yaw, pose.pitch);
         let from = pose.world([0.0, 1.5, 7.0]);
         let Some(level) = jet.level(host) else { return (0.0, [0.0; 3]) };
@@ -3461,10 +3500,11 @@ impl JetPart {
         if launched && let Some(pilot) = pilot {
             play("mobile_fighters:weapon_bay_open", 2.0, 1.0);
             play("mobile_fighters:missile_launch", 4.0, 1.0);
-            let at = pose.world([0.0, 0.2, 3.0]);
+            let (bay, kick) = arms::thrown(count, above);
+            let at = pose.world(bay);
             let speed = arms::leaves(go.iter().map(|v| v * v).sum::<f64>().sqrt());
             let go = aim.map(|v| v * speed);
-            let kick = Turn::new(pose.yaw, pose.pitch, pose.roll).apply(arms::thrown(count));
+            let kick = pose.turn().apply(kick);
             let [yaw, pitch] = arms::angles(go);
             let mut spawn = EntitySpawn::new(SpawnBody::General);
             spawn.rotation = Some([yaw, pitch]);
@@ -3763,12 +3803,25 @@ impl JetPart {
         else {
             return;
         };
-        if !living.add_effect(host, &ActiveEffect::new(key, 6000, 0, false, false, false)) {
+        // One they have of their own waits until they are down: the game keeps only one of a kind.
+        let mut own = None;
+        let _ = living.visit_effects(host, &mut |e| {
+            if e.id == key {
+                own = Some(e);
+                return ControlFlow::Break(());
+            }
+            ControlFlow::Continue(())
+        });
+        if own.is_some() {
+            let _ = living.remove_effect(host, key);
+        }
+        if !living.add_effect(host, &ActiveEffect::new(key, PARACHUTE as i32, 0, false, false, false)) {
+            own.map(|own| living.add_effect(host, &own));
             return;
         }
         // Clear of the fins.
         let _ = pilot.teleport_to(host, [at[0], at[1] + 6.0, at[2]], None);
-        lock(&self.server).chutes.insert(pilot, Hanging { level: Some(level), age: 0, low: at[1] + 6.0, still: 0 });
+        lock(&self.server).chutes.insert(pilot, Hanging::new(Some(level), at[1] + 6.0, own));
         for (sound, volume) in [("mobile_fighters:ejection_seat_fire", 3.0), ("mobile_fighters:parachute_open", 2.0)] {
             let _ = level.play_sound(host, sound, at, SoundSource::Neutral, volume, 1.0, None);
         }
@@ -4284,7 +4337,8 @@ impl EntityPart for JetPart {
         }
 
         let rest = grounded && flight.speed < 0.3;
-        let (seeker, target) = self.fight(host, jet, pilot, stick.unwrap_or_default(), is_pose, got, rest);
+        let above = surface.map_or(f64::INFINITY, |h| now[1] - h);
+        let (seeker, target) = self.fight(host, jet, pilot, stick.unwrap_or_default(), is_pose, got, rest, above);
         let (rack, [launched, flared], shot, mark, hunted, moved) = {
             let s = lock(&self.server);
             let Some(j) = s.jets.get(&jet) else { return };
@@ -4741,10 +4795,20 @@ mod tests {
 
     #[test]
     fn a_parachute_is_no_use_to_those_who_can_fly() {
-        let mut falls = Hanging { level: None, age: 0, low: 200.0, still: 0 };
-        assert!((0..1500).all(|t| !falls.over(200.0 - f64::from(t) * 0.12)));
-        let mut hovers = Hanging { level: None, age: 0, low: 200.0, still: 0 };
-        assert_eq!((0..200).take_while(|_| !hovers.over(200.0)).count(), 40);
+        let mut falls = Hanging::new(None, 200.0, None);
+        assert!((0..1500).all(|t| !falls.over(200.0 - f64::from(t) * 0.12, false, false)));
+        let mut hovers = Hanging::new(None, 200.0, None);
+        assert_eq!((0..200).take_while(|_| !hovers.over(200.0, true, false)).count(), 40);
+    }
+
+    #[test]
+    fn a_parachute_holds_while_the_pilots_game_still_says_they_stand_on_the_runway() {
+        // Not heard of for five seconds after the ejection: the last word of it was from the runway.
+        let mut late = Hanging::new(None, 200.0, None);
+        assert!((0..100).all(|_| !late.over(200.0, false, true)));
+        assert!((0..1000).all(|t| !late.over(200.0 - f64::from(t) * 0.12, false, true)));
+        // Come down on something that is no block, like another jet, they stand.
+        assert_eq!((0..200).take_while(|_| !late.over(late.low, false, true)).count(), 40);
     }
 
     #[test]

@@ -152,7 +152,7 @@ owns Minecraft: Java Edition. Sunrise is that game, rewritten in Rust. The mod d
 5. **To land,** pull the stick down or hold S to slow down, and come in flat and gently. The wheels come out by themselves.
 
 > [!WARNING]
-> Crashes and missiles break blocks. Keep away from builds you love.
+> Crashes and missiles break blocks. Keep away from builds you love, or turn that off with `/gamerule mob_griefing false`.
 
 ## 🎮 Controls
 

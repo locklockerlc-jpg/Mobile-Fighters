@@ -83,6 +83,8 @@ pub struct Pilot {
     pub lost: Option<f32>,
     /// Over land that has not come.
     blind: bool,
+    /// How high it is above the land.
+    pub above: f64,
     pub wet: bool,
 }
 
@@ -160,6 +162,7 @@ impl Pilot {
     fn piece(&mut self, land: &dyn Land, told: Option<&Told>, hands: Hands, dt: f32) {
         let t = rules::tuning(hands.mode);
         self.come_up(land);
+        self.above = land.height(self.at[0], self.at[2]).map_or(f64::INFINITY, |h| self.at[1] - h);
         let speed = self.flight.speed;
         // The hands.
         let was = self.drawn();
