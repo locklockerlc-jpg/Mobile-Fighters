@@ -29,7 +29,12 @@ SHOTS = pathlib.Path(os.environ.get("MF_SHOTS") or KIT / "shots")
 MOD = next((p for p in [pathlib.Path.cwd(), *pathlib.Path(__file__).resolve().parents] if (p / "sunrise-mod.toml").is_file()), None)
 # Only worlds that are named so are built in, blown up and crashed into.
 WORLD = "jettest"
-JET = "mobile_fighters:fighter"
+# The jets, the blocks a second the README gives each in the speed modes.
+JETS = {
+    "f22": ("mobile_fighters:fighter", {"slow": 26, "fast": 72, "realistic": 670, "radar": 670}),
+    "su57": ("mobile_fighters:su57", {"slow": 25, "fast": 68, "realistic": 593, "radar": 593}),
+}
+JET, SPEEDS = JETS[os.environ.get("MF_JET", "f22")]
 RELEASES = "https://github.com/sunrise-org/sunrise/releases/download"
 LINUX = "x86_64-unknown-linux-gnu"
 # Sunrise's own key, as in .github/workflows/check.yml.
@@ -543,6 +548,8 @@ class Pilot:
                 return None
 
     def take_off(self, height=30):
+        # Whatever the last flight left it in: slower ones level off by themselves lower than this.
+        self.choose("speed", "realistic")
         self.g.do("key w down")
         up = self.until(lambda n: n["at"][1] > Field.HIGH + height, 25)
         if not up:
@@ -668,8 +675,7 @@ def test_speeds(game, field):
     pilot = Pilot(game)
     pilot.take_off(40)
     pilot.level()
-    want = {"slow": 26, "fast": 72, "realistic": 670, "radar": 670}
-    for mode, right in want.items():
+    for mode, right in SPEEDS.items():
         pilot.choose("speed", mode)
         last, steady = 0.0, 0
         for _ in range(60):
@@ -687,13 +693,14 @@ def test_far(game, field):
     pilot = Pilot(game)
     pilot.take_off(40)
     pilot.level(1)
-    fast = pilot.until(lambda n: n["speed"] > 600, 40)
-    yield fast is not None, "goes past 600 blocks a second"
+    most = SPEEDS["realistic"] * 0.9
+    fast = pilot.until(lambda n: n["speed"] > most, 40)
+    yield fast is not None, f"goes past {most:.0f} blocks a second"
     before = pilot.going()
     game.wait(100)
     after, s = pilot.going(), game.do("status")
     gone = math.dist(before["at"], after["at"]) / (after["tick"] - before["tick"]) * 20
-    yield gone > 600, f"keeps {gone:.0f} blocks a second with {s['chunks']} chunks loaded"
+    yield gone > most, f"keeps {gone:.0f} blocks a second with {s['chunks']} chunks loaded"
     yield abs(after["heading"] - before["heading"]) < 2, "keeps its heading"
     say("   ", game.shot("test-far"))
 
@@ -708,6 +715,54 @@ def test_brakes(game, field):
     stops = pilot.until(lambda n: n["speed"] < 0.5, 12)
     yield stops is not None, f"stops from {rolls:.0f} blocks a second"
     yield field.holes() == 0, "leaves the runway whole"
+
+
+def test_parachutes(game, field):
+    "the Su-57 brakes with two parachutes, and gets rid of them; the F-22 has none"
+    field.jet()
+    pilot = Pilot(game)
+    pilot.choose("speed", "fast")
+    before = game.heard("parachute_open")
+    pilot.key("w", 26)
+    a = game.at()[1]
+    game.do("key s down")
+    game.wait(6)
+    say("   ", game.shot("test-parachutes"))
+    stops = pilot.until(lambda n: n["speed"] < 0.5, 12)
+    opened = game.heard("parachute_open") - before
+    yield stops is not None, f"stands after {math.dist(a, game.at()[1]):.1f} blocks"
+    yield (opened > 0) == (JET == JETS["su57"][0]), f"parachutes were heard {opened} times"
+
+
+def test_cobra(game, field):
+    "with S held and the mouse pulled up the Su-57 rears up, loses its speed and flies on; the F-22 just climbs"
+    field.jet()
+    pilot = Pilot(game)
+    pilot.take_off(40)
+    pilot.choose("speed", "fast")
+    pilot.level()
+    # It is still slowing down from the faster mode it took off in.
+    pilot.until(lambda n: n["speed"] < SPEEDS["fast"] * 1.05, 20, 12)
+    before = pilot.going(12)
+    game.do("key w up")
+    game.do("key s down")
+    game.wait(3)
+    # A flick of the wrist, not a jump.
+    for _ in range(6):
+        pilot.steer(0, 18)
+        game.wait(1)
+    game.wait(8)
+    say("   ", game.shot("test-cobra"))
+    during = pilot.going(6)
+    game.do("key s up")
+    game.do("key w down")
+    after = pilot.until(lambda n: n["speed"] > 25, 20)
+    lost = during["speed"] / before["speed"]
+    if JET == JETS["su57"][0]:
+        yield lost < 0.65, f"from {before['speed']:.0f} down to {during['speed']:.0f} blocks a second"
+    else:
+        yield lost > 0.65, f"from {before['speed']:.0f} to {during['speed']:.0f} blocks a second"
+    yield after is not None and game.do("status")["riding"] is not None, "flies on"
 
 
 def test_eject(game, field):
@@ -923,12 +978,21 @@ def helps(_):
     say(__doc__ + "\n")
     for f in (setup, start, board, info, fly, shot, model, test, ctl, log, stop):
         say(f"  {f.__doc__ or HELP}")
+    say("  With --jet su57, board, model and test take the Su-57 instead of the F-22.")
 
 
 COMMANDS = {"setup": setup, "start": start, "stop": stop, "board": board, "info": info, "fly": fly, "shot": shot, "model": model, "test": test, "ctl": ctl, "log": log, "help": helps}
 
 if __name__ == "__main__":
-    word, *rest = sys.argv[1:] or ["help"]
+    words = sys.argv[1:]
+    if "--jet" in words:
+        n = words.index("--jet")
+        which = words[n + 1] if n + 1 < len(words) else ""
+        if which not in JETS:
+            sys.exit(f"--jet is one of: {' '.join(JETS)}")
+        JET, SPEEDS = JETS[which]
+        del words[n : n + 2]
+    word, *rest = words or ["help"]
     if word not in COMMANDS:
         sys.exit(f"no command is called '{word}': jet.py help")
     try:

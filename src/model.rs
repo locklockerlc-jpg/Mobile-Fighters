@@ -1,7 +1,11 @@
-//! The jet's shape, as quads over this mod's own paint (tools/paint.py). The airframe is laid out
+//! The F-22's shape, as quads over this mod's own paint (tools/paint.py). The airframe is laid out
 //! from the published size of a twin-engined stealth fighter, 18.9 by 13.6 metres, at 16 blocks
 //! long. The sheet shows it from above, below and the sides, so each quad takes its texels from
 //! where it lies there. Blocks, nose along +z, left wing along +x, wheels at y = 0. No game types.
+//!
+//! What every jet has is here too: wheels and struts, flames, missiles, parachutes and fireballs.
+
+use super::craft::{Look, Swing, Thrust};
 
 /// Corners in the order top left, bottom left, bottom right, top right as seen from the front,
 /// and the texture rectangle (u0, v0, u1, v1) in sixteenths of the sheet.
@@ -11,32 +15,48 @@ pub struct Quad {
     pub uv: [f32; 4],
     pub tint: u32,
     pub part: Part,
+    pub limb: Limb,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What a quad is of, for how it is lit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Part {
+    #[default]
     Body,
     Gear,
     /// The fire in a nozzle, and the walls it lights, tinted by the throttle.
     Glow,
     Throat,
-    /// The nozzles, which point the thrust up and down, and the two tailplanes: all of them move.
     Nozzle,
-    TailLeft,
-    TailRight,
     Flame,
 }
 
-/// How a part stands off its place in a pull up and a roll to the right, both in degrees: how far
-/// it is turned, trailing edge up, and about which point.
-pub fn swung(part: Part, [pull, roll]: [f32; 2]) -> Option<(f32, [f32; 3])> {
-    let (angle, z) = match part {
-        Part::Nozzle | Part::Glow | Part::Throat => (pull * 0.6, TAIL + 0.1),
-        Part::TailLeft => (pull - roll, NOSE - 14.0),
-        Part::TailRight => (pull + roll, NOSE - 14.0),
+/// What a quad moves with: nothing, the nozzles, which point the thrust, the tailplanes, fins that
+/// turn as a whole, or the vanes ahead of the wings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Limb {
+    #[default]
+    Still,
+    NozzleLeft,
+    NozzleRight,
+    TailLeft,
+    TailRight,
+    FinLeft,
+    FinRight,
+    VaneLeft,
+    VaneRight,
+}
+
+/// How a part of the F-22 stands off its place in a pull up and a roll to the right, both in
+/// degrees. Its nozzles go up and down together.
+pub fn swung(limb: Limb, [pull, roll, _]: [f32; 3]) -> Option<Swing> {
+    let (angle, z) = match limb {
+        Limb::NozzleLeft | Limb::NozzleRight => (pull * 0.6, TAIL + 0.1),
+        Limb::TailLeft => (pull - roll, NOSE - 14.0),
+        Limb::TailRight => (pull + roll, NOSE - 14.0),
         _ => return None,
     };
-    Some((angle.clamp(-26.0, 26.0), [0.0, AXIS, z]))
+    Some(Swing { axis: [1.0, 0.0, 0.0], angle: angle.clamp(-26.0, 26.0), about: [0.0, AXIS, z] })
 }
 
 /// The sheet's width, and its pixels for a block. tools/paint.py has the same.
@@ -51,7 +71,7 @@ const TAIL: f32 = NOSE - 13.7;
 const NOZZLE: f32 = NOSE - 14.3;
 const ENGINES: [f32; 2] = [0.5, -0.5];
 
-type P = [f32; 3];
+pub type P = [f32; 3];
 
 #[derive(Clone, Copy)]
 enum View {
@@ -83,7 +103,9 @@ fn pixel(view: View, p: P) -> [f32; 2] {
     }
 }
 
-struct Sheet(Vec<Quad>);
+/// Quads as they are put together.
+#[derive(Default)]
+pub struct Sheet(pub Vec<Quad>);
 
 impl Sheet {
     fn quad(&mut self, view: View, corners: [P; 4], tint: u32, part: Part) {
@@ -94,7 +116,16 @@ impl Sheet {
             [(a[0] + b[0]) / 2.0, (a[1] + d[1]) / 2.0, (c[0] + d[0]) / 2.0, (b[1] + c[1]) / 2.0]
         };
         let uv = uv.map(|v| v.clamp(1.0, SHEET - 1.0) * 16.0 / SHEET);
-        self.0.push(Quad { corners, uv, tint, part });
+        self.add(uv, corners, tint, part, Limb::Still);
+    }
+    /// A quad with its place on the sheet in sixteenths.
+    pub fn add(&mut self, uv: [f32; 4], corners: [P; 4], tint: u32, part: Part, limb: Limb) {
+        self.0.push(Quad { corners, uv, tint, part, limb });
+    }
+    /// A plain one, seen from both sides.
+    pub fn both(&mut self, q: [P; 4], tint: u32) {
+        self.quad(WHITE, q, tint, Part::Body);
+        self.quad(WHITE, [q[3], q[2], q[1], q[0]], tint, Part::Body);
     }
     /// A quad with the paint of another place on the drawing.
     fn painted(&mut self, view: View, corners: [P; 4], on: [P; 4]) {
@@ -233,12 +264,16 @@ pub fn jet() -> Vec<Quad> {
         s.quad(WHITE, [deep[1], deep[0], deep[3], deep[2]], 0xFFFFFF, Part::Glow);
     }
 
+    for q in s.0.iter_mut().filter(|q| matches!(q.part, Part::Nozzle | Part::Glow | Part::Throat)) {
+        q.limb = if q.corners[0][0] > 0.0 { Limb::NozzleLeft } else { Limb::NozzleRight };
+    }
+
     // Wings, swept 42 degrees in front and 17 forward behind, then the tailplanes.
     surface(&mut s, [1.30, 6.10, 12.75], [5.73, 10.10, 11.40], [1.60, 6.10, 6.00, 12.70], 0.17, 12, -0.03);
     let tail = s.0.len();
     surface(&mut s, [1.15, 12.60, 15.20], [3.74, 14.90, 15.90], [1.60, 12.95, 4.20, 15.90], 0.08, 6, 0.0);
     for q in &mut s.0[tail..] {
-        q.part = if q.corners[0][0] > 0.0 { Part::TailLeft } else { Part::TailRight };
+        q.limb = if q.corners[0][0] > 0.0 { Limb::TailLeft } else { Limb::TailRight };
     }
 
     // Two fins, canted 28 degrees: thickest in the middle, with their marking the right way round
@@ -324,7 +359,7 @@ const RUBBER_EDGE: u32 = 0x34363A;
 
 impl Sheet {
     /// A round bar between two points, open at the ends.
-    fn bar(&mut self, a: P, b: P, r: f32, tint: u32) {
+    pub fn bar(&mut self, a: P, b: P, r: f32, tint: u32) {
         let d: P = std::array::from_fn(|i| b[i] - a[i]);
         let long = d.iter().map(|v| v * v).sum::<f32>().sqrt();
         let d = d.map(|v| v / long);
@@ -343,7 +378,7 @@ impl Sheet {
     }
 
     /// A round tyre with bevelled shoulders on a spoked rim, turned by `spin` radians.
-    fn wheel(&mut self, x: f32, z: f32, r: f32, wide: f32, spin: f32) {
+    pub fn wheel(&mut self, x: f32, z: f32, r: f32, wide: f32, spin: f32) {
         // Across and out: tread edge, shoulder, bead, the rim's dish, the hub.
         let rings: [[f32; 2]; 5] =
             [[wide * 0.32, r], [wide * 0.5, r * 0.86], [wide * 0.46, r * 0.6], [wide * 0.3, r * 0.54], [wide * 0.4, r * 0.2]];
@@ -382,7 +417,7 @@ impl Sheet {
     }
 
     /// Turns the quads from `first` on about a point, in the plane of two axes.
-    fn swing(&mut self, first: usize, [a, b]: [usize; 2], about: [f32; 2], angle: f32) {
+    pub fn swing(&mut self, first: usize, [a, b]: [usize; 2], about: [f32; 2], angle: f32) {
         let (s, c) = angle.sin_cos();
         for p in self.0[first..].iter_mut().flat_map(|q| &mut q.corners) {
             let (u, v) = (p[a] - about[0], p[b] - about[1]);
@@ -391,7 +426,7 @@ impl Sheet {
     }
 
     /// A thin door hanging along the body, seen from both sides.
-    fn door(&mut self, x: f32, z: [f32; 2], y: [f32; 2], out: f32) {
+    pub fn door(&mut self, x: f32, z: [f32; 2], y: [f32; 2], out: f32) {
         for side in [1.0f32, -1.0] {
             // Its two faces, a little apart.
             let x = x + side * 0.015;
@@ -440,7 +475,7 @@ pub fn gear(spin: f32, down: f32) -> Vec<Quad> {
 
 /// Both engines' flames, for `throttle` 0 to 1 and a clock in ticks that makes them flicker:
 /// short in dry power, long and white at the root with the afterburner. Empty at idle.
-pub fn flames(throttle: f32, burner: bool, time: f32) -> Vec<Quad> {
+pub fn flames(look: &Look, thrust: [Thrust; 2], throttle: f32, burner: bool, time: f32) -> Vec<Quad> {
     let mut s = Sheet(Vec::new());
     if throttle < 0.03 {
         return s.0;
@@ -452,13 +487,18 @@ pub fn flames(throttle: f32, burner: bool, time: f32) -> Vec<Quad> {
     };
     const ALONG: [f32; 6] = [0.0, 0.12, 0.30, 0.55, 0.80, 1.0];
     const ROUND: [f32; 6] = [0.92, 1.0, 0.86, 0.60, 0.30, 0.04];
-    for x in ENGINES {
+    let [broad, flat] = look.flame.map(|v| v as f32);
+    let high = 0.30 * broad * (0.16 / 0.30 + (1.0 - 0.16 / 0.30) * (flat - 0.62) / 0.38);
+    for t in thrust {
+        let [root, back, up] = [t.root, t.back, t.up].map(|v| v.map(|v| v as f32));
+        let x = root[0];
         let beat = 1.0 + 0.07 * (time * 2.7 + x * 5.0).sin() + 0.05 * (time * 5.3 + x).sin();
         let ring = |n: usize| -> [P; 8] {
             std::array::from_fn(|i| {
                 let a = i as f32 * std::f32::consts::TAU / 8.0;
                 let r = ROUND[n] * wide;
-                [x + a.cos() * 0.30 * r, AXIS + a.sin() * 0.16 * r, NOZZLE - 0.02 - ALONG[n] * length * beat]
+                let (out, rise, far) = (a.cos() * 0.30 * broad * r, a.sin() * high * r, 0.04 + ALONG[n] * length * beat);
+                std::array::from_fn(|k| root[k] + if k == 0 { out } else { 0.0 } + up[k] * rise + back[k] * far)
             })
         };
         for (n, tint) in tints.into_iter().enumerate() {
@@ -531,7 +571,7 @@ pub fn missile(time: f32) -> Vec<Quad> {
         for m in [1.0f32, -1.0] {
             for across in [true, false] {
                 let p = |r: f32, z: f32| if across { [r * m, 0.0, z] } else { [0.0, r * m, z] };
-                two_sided(&mut s, [p(0.1, z[0]), p(out, z[1] + 0.1), p(out, z[1]), p(0.1, z[1])], 0xB9C0C7);
+                s.both([p(0.1, z[0]), p(out, z[1] + 0.1), p(out, z[1]), p(0.1, z[1])], 0xB9C0C7);
             }
         }
     }
@@ -553,7 +593,7 @@ pub fn canopy(open: f32) -> Vec<Quad> {
         let tint = if i % 2 == 0 { 0xF07A28 } else { 0xF6F4EE };
         for n in 0..4 {
             let q = [at(rings[n + 1], i), at(rings[n], i), at(rings[n], i + 1), at(rings[n + 1], i + 1)];
-            self::two_sided(&mut s, q, tint);
+            s.both(q, tint);
         }
         if i % 2 == 0 {
             let side = if i < 3 || i > 9 { 0.25 } else { -0.25 };
@@ -563,14 +603,14 @@ pub fn canopy(open: f32) -> Vec<Quad> {
     s.0
 }
 
-fn two_sided(s: &mut Sheet, q: [P; 4], tint: u32) {
-    s.quad(WHITE, q, tint, Part::Body);
-    s.quad(WHITE, [q[3], q[2], q[1], q[0]], tint, Part::Body);
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{super::craft::Craft, *};
+
+    /// The flames of a jet that flies straight on.
+    fn fire(craft: Craft, throttle: f32, burner: bool, time: f32) -> Vec<Quad> {
+        flames(&craft.frame().look, craft.thrust([0.0; 3]), throttle, burner, time)
+    }
 
     fn normal(q: &Quad) -> P {
         let [a, b, c, d] = q.corners;
@@ -582,15 +622,17 @@ mod tests {
 
     #[test]
     fn every_quad_is_finite_on_the_sheet_and_not_empty() {
-        let mut jet = jet();
-        jet.extend(gear(0.7, 1.0));
-        println!("{} quads with the gear down", jet.len());
-        jet.extend(flames(1.0, true, 3.0));
-        assert!(jet.len() < 1100, "{}", jet.len());
-        for q in &jet {
-            assert!(q.corners.iter().flatten().all(|v| v.is_finite()));
-            assert!(q.uv.iter().all(|v| (0.0..=16.0).contains(v)), "{q:?}");
-            assert!(normal(q).iter().map(|v| v * v).sum::<f32>() > 1e-9, "{q:?}");
+        for (craft, most) in [(Craft::Raptor, 1100), (Craft::Felon, 2300)] {
+            let mut jet = craft.shape().to_vec();
+            jet.extend(craft.gear(0.7, 1.0));
+            println!("{craft:?}: {} quads with the gear down", jet.len());
+            jet.extend(fire(craft, 1.0, true, 3.0));
+            assert!(jet.len() < most, "{}", jet.len());
+            for q in &jet {
+                assert!(q.corners.iter().flatten().all(|v| v.is_finite()));
+                assert!(q.uv.iter().all(|v| (0.0..=16.0).contains(v)), "{q:?}");
+                assert!(normal(q).iter().map(|v| v * v).sum::<f32>() > 1e-9, "{q:?}");
+            }
         }
     }
 
@@ -609,14 +651,16 @@ mod tests {
     #[test]
     fn flames_face_outwards_and_grow_with_the_throttle() {
         let reach = |q: &[Quad]| q.iter().flat_map(|q| q.corners).map(|p| NOZZLE - p[2]).fold(0.0, f32::max);
-        assert!(flames(0.0, false, 0.0).is_empty());
-        let (low, dry, lit) = (flames(0.2, false, 0.0), flames(1.0, false, 0.0), flames(1.0, true, 0.0));
-        assert!(reach(&low) < reach(&dry) && reach(&dry) * 1.5 < reach(&lit));
-        for q in &lit {
-            let n = normal(q);
-            let c: P = std::array::from_fn(|i| q.corners.iter().map(|p| p[i]).sum::<f32>() / 4.0);
-            let x = if c[0] > 0.0 { ENGINES[0] } else { ENGINES[1] };
-            assert!(n[0] * (c[0] - x) + n[1] * (c[1] - AXIS) > 0.0, "{q:?}");
+        for craft in Craft::ALL {
+            assert!(fire(craft, 0.0, false, 0.0).is_empty());
+            let (low, dry, lit) = (fire(craft, 0.2, false, 0.0), fire(craft, 1.0, false, 0.0), fire(craft, 1.0, true, 0.0));
+            assert!(reach(&low) < reach(&dry) && reach(&dry) * 1.5 < reach(&lit));
+            for q in &lit {
+                let n = normal(q);
+                let c: P = std::array::from_fn(|i| q.corners.iter().map(|p| p[i]).sum::<f32>() / 4.0);
+                let [x, y, _] = craft.frame().look.nozzles[usize::from(c[0] < 0.0)].map(|v| v as f32);
+                assert!(n[0] * (c[0] - x) + n[1] * (c[1] - y) > 0.0, "{q:?}");
+            }
         }
     }
 
@@ -683,9 +727,25 @@ mod tests {
     fn dump() {
         let Ok(path) = std::env::var("MF_DUMP") else { return };
         let down: f32 = std::env::var("MF_GEAR").map_or(1.0, |v| v.parse().unwrap());
-        let mut all = if down < -1.0 { burst(&super::super::effects::balls(9, -down)) } else if down < 0.0 { canopy(1.0) } else { jet() };
-        all.extend(gear(0.4, down.max(0.0)));
-        all.extend(flames(1.0, std::env::var("MF_DRY").is_err(), 3.0));
+        let kind = std::env::var("MF_JET").unwrap_or_default();
+        let craft = Craft::ALL.into_iter().find(|c| c.frame().key == kind).unwrap_or_default();
+        // How it stands in a pull, a roll and a turn, such as MF_SWING=15,0,0.
+        let way: Vec<f32> = std::env::var("MF_SWING").map_or(vec![0.0; 3], |v| v.split(',').map(|v| v.parse().unwrap()).collect());
+        let way = [way[0], way[1], way[2]];
+        let mut all = if down < -1.0 { burst(&super::super::effects::balls(9, -down)) } else if down < 0.0 { canopy(1.0) } else { craft.shape().to_vec() };
+        for q in &mut all {
+            if let Some(s) = craft.swung(q.limb, way) {
+                q.corners = q.corners.map(|p| {
+                    let off = s.turned(std::array::from_fn(|i| f64::from(p[i] - s.about[i])));
+                    std::array::from_fn(|i| off[i] as f32 + s.about[i])
+                });
+            }
+        }
+        all.extend(craft.gear(0.4, down.max(0.0)));
+        if std::env::var("MF_BRAKES").is_ok() {
+            all.extend(super::super::su57::brakes(1.0, 3.0));
+        }
+        all.extend(flames(&craft.frame().look, craft.thrust(way), 1.0, std::env::var("MF_DRY").is_err(), 3.0));
         let text: String = all
             .iter()
             .map(|q| {

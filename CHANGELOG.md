@@ -4,6 +4,18 @@ What is new in each version, newest first.
 
 ## Not released yet
 
+**A second jet: the Su-57 Felon**
+
+- Its own shape, digital camouflage, cockpit, wheels, flames and place in the bag. Craft it like the F-22, with a block of lapis lazuli in place of the redstone block.
+- It is slower than the F-22 (593 blocks a second in place of 670), and turns harder.
+- **The Cobra:** take the power off and pull up hard. The jet stands on its tail, loses its speed, and whoever was behind you flies past.
+- **A laser** blinds a missile that comes for you, by itself, once every 20 seconds.
+- **Two brake parachutes** stop it on a short runway.
+- Its missiles lock on far off to the side and turn harder, but burn out sooner. Its cannon hits harder and reaches further. It carries six sets of flares, and the F-22 eight.
+- Its nozzles, flaps and tails move with the way you fly.
+
+The F-22 flies, looks and sounds as before.
+
 **Fixed**
 
 - After you ejected, the parachute could vanish in mid-air. Now it holds until you are on the ground.

@@ -58,6 +58,8 @@ A jet that is let go of flies on by itself, 670 blocks a second, until somebody 
 
 ## Hunting for bugs
 
+- `--jet su57` makes `board`, `model` and `test` take the Su-57 in place of the F-22. After a change to
+  what both share, run the hunt with both, one after the other.
 - `$J test list` names the tests. Each has its own runway, never used before. `BUG` is a check that
   failed, `??` a test that could not go on. The command ends with 1 if there was either.
 - **A `BUG` is a suspicion.** Before it is reported, look at the picture, read the code it is about, and
@@ -74,8 +76,13 @@ A jet that is let go of flies on by itself, 670 blocks a second, until somebody 
 `$J model NAME` takes nine pictures of the parked jet: front, sides, back, above, below, nose, cockpit.
 Compare them with photographs of the real one, change the shape, `stop`, `start`, and look again.
 
-- The shape is `src/model.rs`, its paint `tools/paint.py`, what can be hit `src/hitbox.rs`, how it flies
-  `src/rules.rs`, and the pilot's seat and the cameras `src/camera.rs`.
-- The mod knows a single kind of jet (`JET`, `ITEM` in `src/lib.rs`). A second one needs its own item,
-  entity, recipe, picture and name, and a place for what differs between jets.
+- `src/craft.rs` holds what differs between jets: a new one is a new `Craft` with its `Frame`. The compiler
+  names every place that then has to know it.
+- The shape and what can be hit are a file of its own (`src/su57.rs`; the F-22's are `src/model.rs` and
+  `src/hitbox.rs`), the paint a script (`tools/paint_su57.py`), how it flies `src/rules.rs`, its weapons
+  `src/arms.rs`.
+- It needs an item, a recipe, two pictures and two names: look for `su57` in `assets` and `data`. And a line
+  in `JETS` in `jet.py`, for the tests.
+- To see the shape without the game: `MF_JET=su57 MF_GEAR=1 MF_DUMP=FILE cargo test dump` writes every quad.
+- The F-22 stays as it is, unless the owner of the mod asks.
 - Afterwards run the whole of `$J test`, then `cargo test` and `cargo sunrise-mod check`.

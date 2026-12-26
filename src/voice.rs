@@ -37,8 +37,9 @@ pub const OWN: [&str; 9] = [
 pub const FAR: [&str; 3] = ["engine", "afterburner", "gun"];
 
 /// Volume and pitch of each of [`OWN`]. Faster than sound the engines are left behind and the air
-/// takes over; in a hard turn the wings are heard; a bang pushes all of it back for a moment.
-pub fn own(h: Heard) -> [[f32; 2]; 9] {
+/// takes over; in a hard turn the wings are heard; a bang pushes all of it back for a moment. The
+/// engines and the cannon are so `deep` against the F-22's.
+pub fn own(h: Heard, [deep, gun]: [f32; 2]) -> [[f32; 2]; 9] {
     let t = h.throttle.clamp(0.0, 1.0);
     let on = (t * 12.0).min(1.0);
     let burn = f32::from(u8::from(h.burner));
@@ -56,8 +57,9 @@ pub fn own(h: Heard) -> [[f32; 2]; 9] {
         [hard * 0.95, 0.85 + 0.30 * hard],
         [rolling * 0.85, 0.70 + 0.55 * (h.speed / 1.2).min(1.0)],
         [0.0, 1.0],
-        [f32::from(u8::from(h.firing)) * 0.95, 1.0],
+        [f32::from(u8::from(h.firing)) * 0.95, gun],
     ];
+    mix[..3].iter_mut().for_each(|m| m[1] *= deep);
     let back = 1.0 - 0.55 * h.hush.clamp(0.0, 1.0);
     mix[..7].iter_mut().for_each(|m| m[0] *= back);
     if h.seek > 0.0 {
@@ -83,15 +85,15 @@ pub fn push(cue: &str) -> f32 {
 }
 
 /// Volume and pitch of each of [`FAR`].
-pub fn far(h: Heard) -> [[f32; 2]; 3] {
+pub fn far(h: Heard, [deep, gun]: [f32; 2]) -> [[f32; 2]; 3] {
     let t = h.throttle.clamp(0.0, 1.0);
     let on = (t * 12.0).min(1.0);
     let burn = f32::from(u8::from(h.burner));
     let shift = h.shift.clamp(0.6, 1.6);
     [
-        [on * (0.45 + 0.45 * t), (0.75 + 0.35 * t) * shift],
-        [burn, shift],
-        [f32::from(u8::from(h.firing)), shift.sqrt()],
+        [on * (0.45 + 0.45 * t), (0.75 + 0.35 * t) * shift * deep],
+        [burn, shift * deep],
+        [f32::from(u8::from(h.firing)), shift.sqrt() * gun],
     ]
 }
 
@@ -215,7 +217,7 @@ impl Crew {
 
 /// Sounds of the pilot's own that happen once. They are heard in the jet, however fast it goes:
 /// played at a place in the world, they would be left behind in it.
-pub const CUES: [&str; 22] = [
+pub const CUES: [&str; 23] = [
     "engine_start",
     "afterburner_ignite",
     "landing_gear",
@@ -238,6 +240,7 @@ pub const CUES: [&str; 22] = [
     "voice_mach_2",
     "voice_fox_two",
     "voice_splash",
+    "parachute_open",
 ];
 
 #[cfg(test)]
@@ -246,9 +249,9 @@ mod tests {
 
     #[test]
     fn a_jet_that_is_off_is_silent_and_one_at_work_is_loud() {
-        assert!(own(Heard::default()).iter().all(|v| v[0] == 0.0));
-        assert!(far(Heard { shift: 1.0, ..Heard::default() }).iter().all(|v| v[0] == 0.0));
-        let at = |throttle, burner, speed: f32| own(Heard { throttle, burner, speed, mach: speed / 17.15, shift: 1.0, ..Heard::default() });
+        assert!(own(Heard::default(), [1.0; 2]).iter().all(|v| v[0] == 0.0));
+        assert!(far(Heard { shift: 1.0, ..Heard::default() }, [1.0; 2]).iter().all(|v| v[0] == 0.0));
+        let at = |throttle, burner, speed: f32| own(Heard { throttle, burner, speed, mach: speed / 17.15, shift: 1.0, ..Heard::default() }, [1.0; 2]);
         let (idle, full, burn) = (at(0.1, false, 0.0), at(1.0, false, 2.4), at(1.0, true, 8.0));
         assert!(full[0][0] > idle[0][0] * 1.5 && full[1][1] > idle[1][1] * 1.4 && idle[2][0] == 0.0 && burn[2][0] > 0.8);
         for v in idle.into_iter().chain(full).chain(burn).chain(at(1.0, true, 33.5)) {
@@ -257,32 +260,32 @@ mod tests {
     }
 
     fn loud(h: Heard) -> f32 {
-        own(h).iter().map(|v| v[0] * v[0]).sum::<f32>().sqrt()
+        own(h, [1.0; 2]).iter().map(|v| v[0] * v[0]).sum::<f32>().sqrt()
     }
 
     #[test]
     fn faster_than_sound_the_engines_fall_behind_and_the_air_takes_over() {
         let at = |speed: f32| Heard { throttle: 1.0, burner: true, speed, mach: speed / 17.15, shift: 1.0, ..Heard::default() };
-        let (before, after) = (own(at(16.0)), own(at(19.0)));
+        let (before, after) = (own(at(16.0), [1.0; 2]), own(at(19.0), [1.0; 2]));
         assert!(before[4][0] == 0.0 && after[4][0] > 0.6 && after[2][0] < before[2][0] * 0.65 && after[0][0] < before[0][0] * 0.6);
-        assert!(own(at(33.5))[4][1] > after[4][1], "the scream goes up with the speed");
+        assert!(own(at(33.5), [1.0; 2])[4][1] > after[4][1], "the scream goes up with the speed");
         assert!(loud(at(33.5)) < loud(at(16.0)), "it is calmer on the far side");
     }
 
     #[test]
     fn a_hard_turn_the_runway_and_the_seeker_are_heard() {
         let cruise = Heard { throttle: 0.8, speed: 4.0, mach: 0.23, shift: 1.0, ..Heard::default() };
-        let hard = own(Heard { pull: 7.0, ..cruise });
-        assert!(own(cruise)[5][0] == 0.0 && hard[5][0] > 0.5 && hard[3][1] > own(cruise)[3][1]);
-        assert!(own(cruise)[6][0] == 0.0 && own(Heard { grounded: true, speed: 0.9, ..cruise })[6][0] > 0.8);
-        let seek = |seek| own(Heard { seek, ..cruise })[7];
+        let hard = own(Heard { pull: 7.0, ..cruise }, [1.0; 2]);
+        assert!(own(cruise, [1.0; 2])[5][0] == 0.0 && hard[5][0] > 0.5 && hard[3][1] > own(cruise, [1.0; 2])[3][1]);
+        assert!(own(cruise, [1.0; 2])[6][0] == 0.0 && own(Heard { grounded: true, speed: 0.9, ..cruise }, [1.0; 2])[6][0] > 0.8);
+        let seek = |seek| own(Heard { seek, ..cruise }, [1.0; 2])[7];
         assert!(seek(0.0)[0] == 0.0 && seek(0.5)[0] > 0.1 && seek(1.0)[1] > seek(0.9)[1] + 0.4);
     }
 
     #[test]
     fn a_bang_pushes_the_rest_back_but_not_the_gun() {
         let h = Heard { throttle: 1.0, burner: true, speed: 16.0, mach: 0.93, firing: true, seek: 1.0, shift: 1.0, ..Heard::default() };
-        let (plain, pushed) = (own(h), own(Heard { hush: push("sonic_boom"), ..h }));
+        let (plain, pushed) = (own(h, [1.0; 2]), own(Heard { hush: push("sonic_boom"), ..h }, [1.0; 2]));
         assert!((0..4).all(|i| pushed[i][0] < plain[i][0] * 0.5) && pushed[7..] == plain[7..]);
         assert!(CUES.iter().all(|c| (0.0..=1.0).contains(&push(c))) && push("weapon_select") == 0.0);
         // Gone in about two seconds.

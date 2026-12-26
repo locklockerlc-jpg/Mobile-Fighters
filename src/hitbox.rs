@@ -1,7 +1,7 @@
-//! The jet's hitbox: boxes that follow the drawn shape and turn with it, in place of the one
-//! upright box the game gives an entity. No game types.
+//! A jet's hitbox: boxes that follow the drawn shape and turn with it, in place of the one
+//! upright box the game gives an entity. The F-22's are here, the Su-57's in su57.rs. No game types.
 
-use super::turn::Turn;
+use super::{craft::Craft, turn::Turn};
 
 pub type P = [f64; 3];
 
@@ -57,12 +57,13 @@ pub const PROBES: [P; 17] = [
     [2.24, 4.25, -4.30],
     [-2.24, 4.25, -4.30],
 ];
-/// The height of the jet's middle, about which it turns.
+/// The height of any jet's middle, about which it turns.
 pub const AXIS: f64 = 1.75;
 
 /// Where a jet is and how it points, in the game's degrees.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Pose {
+    pub craft: Craft,
     pub at: P,
     pub yaw: f32,
     pub pitch: f32,
@@ -86,7 +87,7 @@ impl Pose {
     /// The edges of its boxes, for showing them.
     pub fn edges(&self) -> Vec<[P; 2]> {
         let mut edges = Vec::new();
-        for [mid, half] in BOXES {
+        for [mid, half] in self.craft.frame().boxes {
             let corner = |n: usize| {
                 self.world(std::array::from_fn(|i| mid[i] + if n >> i & 1 == 1 { half[i] } else { -half[i] }))
             };
@@ -101,7 +102,7 @@ impl Pose {
     /// How far along `from` to `to`, 0 to 1, the line meets the jet, each box grown by `grow`.
     pub fn ray(&self, from: P, to: P, grow: f64) -> Option<f64> {
         let (a, b) = (self.local(from), self.local(to));
-        BOXES
+        self.craft.frame().boxes
             .iter()
             .filter_map(|[mid, half]| {
                 let (mut near, mut far) = (0.0f64, 1.0f64);
@@ -125,7 +126,7 @@ impl Pose {
     /// How far a point is from the jet's skin, 0 inside.
     pub fn distance(&self, p: P) -> f64 {
         let p = self.local(p);
-        BOXES
+        self.craft.frame().boxes
             .iter()
             .map(|[mid, half]| {
                 (0..3).map(|i| ((p[i] - mid[i]).abs() - half[i]).max(0.0).powi(2)).sum::<f64>().sqrt()
@@ -140,7 +141,7 @@ mod tests {
 
     #[test]
     fn world_and_local_undo_each_other_and_the_nose_leads() {
-        let pose = Pose { at: [100.0, 70.0, -30.0], yaw: 130.0, pitch: -35.0, roll: 80.0 };
+        let pose = Pose { craft: Craft::Raptor, at: [100.0, 70.0, -30.0], yaw: 130.0, pitch: -35.0, roll: 80.0 };
         for p in PROBES {
             let q = pose.local(pose.world(p));
             assert!((0..3).all(|i| (p[i] - q[i]).abs() < 1e-9), "{p:?} {q:?}");
@@ -157,10 +158,12 @@ mod tests {
 
     #[test]
     fn nothing_a_block_wide_slips_between_the_wings_probes() {
-        let mut across: Vec<_> = PROBES.iter().map(|p| p[0]).filter(|x| x.abs() > 1.5).collect();
-        across.extend([-1.3, 1.3]);
-        across.sort_by(f64::total_cmp);
-        assert!(across.windows(2).all(|w| w[1] - w[0] < 0.95 || (w[0], w[1]) == (-1.3, 1.3)), "{across:?}");
+        for craft in Craft::ALL {
+            let mut across: Vec<_> = craft.frame().probes.iter().map(|p| p[0]).filter(|x| x.abs() > 1.5).collect();
+            across.extend([-1.3, 1.3]);
+            across.sort_by(f64::total_cmp);
+            assert!(across.windows(2).all(|w| w[1] - w[0] < 0.95 || (w[0], w[1]) == (-1.3, 1.3)), "{across:?}");
+        }
     }
 
     #[test]
@@ -175,14 +178,17 @@ mod tests {
 
     #[test]
     fn the_boxes_hold_the_drawn_shape() {
-        let mut out = 0;
-        let quads = super::super::model::jet();
-        let points: Vec<_> = quads.iter().flat_map(|q| q.corners).map(|p| p.map(f64::from)).collect();
-        for p in &points {
-            let d = Pose::default().distance(*p);
-            assert!(d < 0.5, "{p:?} is {d} outside");
-            out += usize::from(d > 0.2);
+        for craft in Craft::ALL {
+            let pose = Pose { craft, ..Pose::default() };
+            let points: Vec<_> = craft.shape().iter().flat_map(|q| q.corners).map(|p| p.map(f64::from)).collect();
+            let far: Vec<_> = points.iter().filter(|p| pose.distance(**p) >= 0.5).collect();
+            assert!(far.is_empty(), "{craft:?}: {far:.2?}");
+            let out = points.iter().filter(|p| pose.distance(**p) > 0.2).count();
+            assert!(out * 10 < points.len(), "{craft:?}: {out} of {}", points.len());
+            // And the probes are on it.
+            for p in craft.frame().probes {
+                assert!(points.iter().any(|q| (0..3).all(|i| (p[i] - q[i]).abs() < 1.1)), "{craft:?} {p:?}");
+            }
         }
-        assert!(out * 10 < points.len(), "{out} of {}", points.len());
     }
 }

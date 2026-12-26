@@ -77,6 +77,8 @@ pub struct Camera {
     begun: bool,
     /// Degrees it stands higher than it would, where a hill is behind the jet.
     lift: f32,
+    /// How far the jet's nose has let go of its way, a little behind.
+    loose: f32,
     /// Nothing shakes or kicks it.
     pub calm: bool,
     /// How far the pilot looks round from it: to the right, and down, in degrees.
@@ -91,6 +93,9 @@ const SHIFTS: f64 = 1.25;
 const SHIFT: f64 = 3.6;
 /// How much of the jet's bank the view takes in the easy scheme.
 const LEANS: f32 = 0.24;
+/// How far the view comes round to the way of a jet whose nose has let go of it: it is seen to rear
+/// up, rather than from right behind.
+const REARS: f64 = 0.55;
 /// Kept between the camera and what is behind it.
 const CLEAR: f64 = 0.45;
 /// How much of its way has to be clear, and the degrees it goes up to find that.
@@ -104,6 +109,15 @@ const TOP: f64 = 33.5;
 fn kick(since: f32, at: f32) -> f32 {
     let t = (since / at).min(12.0);
     t * (1.0 - t).exp()
+}
+
+/// `base`, turned so far of the way from where it looks to `way`, the short way round.
+fn rears(base: Turn, way: P, by: f64) -> Turn {
+    let a = base.ahead();
+    let across = [a[1] * way[2] - a[2] * way[1], a[2] * way[0] - a[0] * way[2], a[0] * way[1] - a[1] * way[0]];
+    let (sin, cos) = (across.iter().map(|v| v * v).sum::<f64>().sqrt(), (0..3).map(|i| a[i] * way[i]).sum::<f64>());
+    // Straight ahead, or right behind, where any way round is as short.
+    if sin < 1.0e-3 { base } else { base.within(Turn::round(across.map(|v| v / sin), sin.atan2(cos).to_degrees() * by)) }
 }
 
 impl Camera {
@@ -134,7 +148,7 @@ impl Camera {
 
         // Wider the faster it goes, and nearer: the jet stays as large and the land flies apart. The
         // burner throws the jet forward, and the camera has to catch up with it.
-        let t = rules::tuning(p.flight.mode);
+        let t = rules::tuning(p.flight.craft, p.flight.mode);
         let fast = (speed / t.burner).clamp(0.0, 1.0) as f32;
         let over = ((speed - t.burner) / (TOP - t.burner)).clamp(0.0, 1.0).sqrt() as f32;
         let burns = p.flight.burner && !p.grounded;
@@ -175,6 +189,8 @@ impl Camera {
                 p.aim.look.pull(0.0, self.lean)
             }
         };
+        self.loose += (p.flight.loose - self.loose) * part(ticks, 3.0);
+        let base = if self.loose < 0.01 { base } else { rears(base, p.flight.way, REARS * f64::from(self.loose)) };
         // The jet stays in the picture as it moves in it: less so from the side.
         let share = if view.aside == 0.0 { 1.0 } else { 0.5 };
         // The air shakes it a little, never the jet: that stays where the finger has it.
@@ -262,7 +278,7 @@ mod tests {
         }
     }
     fn cruising(mode: u8) -> Pilot {
-        Pilot::new([0.0, 200.0, 0.0], Flight { throttle: 1.0, speed: rules::tuning(mode).dry, mode, ..Default::default() }, false)
+        Pilot::new([0.0, 200.0, 0.0], Flight { throttle: 1.0, speed: rules::tuning(Default::default(), mode).dry, mode, ..Default::default() }, false)
     }
     /// Where the jet's middle is in the picture: degrees right and down of its middle, and how far.
     fn seen(s: &Shot, p: &Pilot) -> [f64; 3] {

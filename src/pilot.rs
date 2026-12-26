@@ -4,7 +4,7 @@
 use super::{
     aim::Aim,
     feel::{Feel, part},
-    hitbox::{AXIS, PROBES},
+    hitbox::AXIS,
     radar,
     rules::{self, Controls, Flight},
     turn::Turn,
@@ -138,7 +138,7 @@ impl Pilot {
 
     /// Its wheels are out.
     pub fn gear(&self) -> bool {
-        self.grounded || self.flight.speed < rules::tuning(self.flight.mode).takeoff
+        self.grounded || self.flight.speed < rules::tuning(self.flight.craft, self.flight.mode).takeoff
     }
 
     /// Flies for `ticks`.
@@ -160,7 +160,7 @@ impl Pilot {
     }
 
     fn piece(&mut self, land: &dyn Land, told: Option<&Told>, hands: Hands, dt: f32) {
-        let t = rules::tuning(hands.mode);
+        let t = &self.flight.tuned(hands.mode);
         self.come_up(land);
         self.above = land.height(self.at[0], self.at[2]).map_or(f64::INFINITY, |h| self.at[1] - h);
         let speed = self.flight.speed;
@@ -248,7 +248,7 @@ impl Pilot {
             }
             return;
         }
-        let fast = self.flight.speed >= rules::tuning(self.flight.mode).takeoff * rules::ROTATES;
+        let fast = self.flight.speed >= rules::tuning(self.flight.craft, self.flight.mode).takeoff * rules::ROTATES;
         if fast && self.flight.throttle >= 0.55 && pitch > -rules::LIFTS && pitch < 14.0 {
             self.aim.look = self.aim.look.pull(-1.2 * dt, 0.0);
         }
@@ -295,7 +295,7 @@ impl Pilot {
 
     /// Lifts the way over land that has not come yet, and over all of it with the radar on.
     fn clear(&mut self, land: &dyn Land, told: Option<&Told>, v: &mut P, dt: f32) {
-        let (radar, fast) = (rules::tuning(self.flight.mode).radar, self.flight.speed > rules::LOW_SPEED);
+        let (radar, fast) = (rules::tuning(self.flight.craft, self.flight.mode).radar, self.flight.speed > rules::LOW_SPEED);
         self.guided = false;
         let along = v[0].hypot(v[2]);
         let (asked, speed, ahead) = (v[1], self.flight.speed, rules::forward(self.flight.yaw, 0.0));
@@ -380,7 +380,7 @@ impl Pilot {
             }
         }
         // Over the edge of a block the wheels go down with the ground.
-        if was && !down && v[1] <= 0.0 && self.flight.speed < rules::tuning(self.flight.mode).takeoff {
+        if was && !down && v[1] <= 0.0 && self.flight.speed < rules::tuning(self.flight.craft, self.flight.mode).takeoff {
             let min = [self.at[0] - HALF, self.at[1] - STEP, self.at[2] - HALF];
             let solids = land.solids(min, [self.at[0] + HALF, self.at[1], self.at[2] + HALF]);
             let got = clip(&solids, self.at, 1, -STEP);
@@ -435,7 +435,7 @@ impl Pilot {
             [at[0] + q[0], at[1] + AXIS + q[1], at[2] + q[2]]
         };
         let level = now.up()[1] > 0.7;
-        let caught = PROBES.iter().any(|p| {
+        let caught = self.flight.craft.frame().probes.iter().any(|p| {
             let hit = land.bars(point(before, was, *p), point(self.at, now, *p));
             hit.is_some_and(|(at, above)| !above && !(level && at[1] < self.at[1] + STEP))
         });
@@ -460,7 +460,7 @@ impl Pilot {
             return;
         }
         let pushes = self.flight.throttle > 0.5;
-        if !pushes || self.flight.speed > rules::tuning(self.flight.mode).takeoff * 1.4 {
+        if !pushes || self.flight.speed > rules::tuning(self.flight.craft, self.flight.mode).takeoff * 1.4 {
             self.flight.speed *= 0.93f64.powf(f64::from(dt));
         }
         self.flight.fall = 0.0;
@@ -531,6 +531,7 @@ fn clip(solids: &[[P; 2]], at: P, axis: usize, mut by: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::super::aim::LOOKS;
+    use super::super::craft::Craft;
     use super::*;
 
     /// Land made of columns: how high each is, `None` for not come yet, with water up to a height.
@@ -576,7 +577,7 @@ mod tests {
         Pilot::new([0.0, 64.0, 0.0], Flight::default(), true)
     }
     fn cruising(y: f64, mode: u8) -> Pilot {
-        let speed = rules::tuning(mode).dry;
+        let speed = rules::tuning(Default::default(), mode).dry;
         Pilot::new([0.0, y, 0.0], Flight { throttle: 1.0, speed, mode, ..Default::default() }, false)
     }
     /// At sixty frames a second, until it is lost.
@@ -864,6 +865,77 @@ mod tests {
                     p = cruising(400.0, 1);
                 }
             }
+        }
+    }
+
+    fn felon(y: f64, mode: u8, speed: f64) -> Pilot {
+        Pilot::new([0.0, y, 0.0], Flight { craft: Craft::Felon, throttle: 0.7, speed, mode, ..Default::default() }, false)
+    }
+
+    /// The stick held back and the nose flicked up, then forward again: how far off its way the nose
+    /// was, the lowest speed, and the pilot after that.
+    fn rears(mut p: Pilot, stunt: bool) -> (f32, f64, Pilot) {
+        let (mut most, mut low) = (0.0f32, f64::MAX);
+        let mode = p.flight.mode;
+        for frame in 0..180 {
+            let drag = if frame < 24 { [0.0, -14.0 / 3.0] } else { [0.0; 2] };
+            let push = if frame < 78 { -1.0 } else { 1.0 };
+            p.fly(&Haze(0.0), None, Hands { push, mode, stunt, drag, ..Hands::default() }, 1.0 / 3.0);
+            (most, low) = (most.max(p.flight.astray()), low.min(p.flight.speed));
+        }
+        (most, low, p)
+    }
+
+    #[test]
+    fn the_su_57_rears_up_and_flies_on_and_the_f_22_does_not() {
+        for mode in 0..4 {
+            for stunt in [false, true] {
+                for speed in [1.5, 2.2, 3.0] {
+                    let (off, low, p) = rears(felon(400.0, mode, speed), stunt);
+                    println!("{mode} {stunt} {speed}: {off:.0} degrees off, down to {low:.2}");
+                    assert!(off > 85.0, "{mode} {stunt} {speed}: {off}");
+                    assert!(low < speed * 0.8 && low > rules::tuning(p.flight.craft, mode).stall, "{mode} {stunt} {speed}: {low}");
+                    assert!(p.lost.is_none() && p.flight.loose == 0.0 && p.flight.astray() < 3.0, "{p:?}");
+                }
+            }
+            let (off, _, p) = rears(Pilot::new([0.0, 400.0, 0.0], Flight { throttle: 0.7, speed: 2.2, mode, ..Default::default() }, false), false);
+            assert!(off < 45.0 && p.flight.loose == 0.0, "an F-22 turns as it did: {off}");
+        }
+    }
+
+    #[test]
+    fn a_calm_way_in_to_land_does_not_rear_it_up() {
+        for mode in 0..4 {
+            let mut p = felon(300.0, mode, 1.6);
+            for frame in 0..200 {
+                // Some thirty degrees a second, up and to the side.
+                let hands = Hands { push: -1.0, mode, drag: [0.25, if frame % 100 < 50 { -0.4 } else { 0.4 }], ..Hands::default() };
+                p.fly(&Haze(0.0), None, hands, 1.0 / 3.0);
+                assert!(p.flight.loose < 0.05, "{mode} {frame}: {}", p.flight.loose);
+            }
+        }
+    }
+
+    #[test]
+    fn a_su_57_that_lands_opens_its_parachutes_once_and_stands() {
+        for mode in 0..4 {
+            let (land, mut p) = (plain(), felon(84.0, mode, rules::tuning(Craft::Felon, mode).dry));
+            // In with some power left, and the stick back once the wheels are down.
+            p.flight.throttle = 0.5;
+            fly(&mut p, &land, Hands { drag: [0.0, 10.0 / LOOKS / 4.0], mode, ..Hands::default() }, 4);
+            let (mut opened, mut was, mut down) = (0, false, None);
+            for _ in 0..1500 {
+                let push = if down.is_some() { -1.0 } else { 0.0 };
+                p.fly(&land, None, Hands { push, mode, ..Hands::default() }, 1.0 / 3.0);
+                assert!(!p.flight.chutes || p.grounded, "{mode}");
+                opened += u32::from(p.flight.chutes && !was);
+                was = p.flight.chutes;
+                if p.grounded && down.is_none() {
+                    down = Some(p.flight.speed / rules::tuning(Craft::Felon, mode).takeoff);
+                }
+            }
+            println!("{mode}: down at {down:?} of its take-off speed, opened {opened}");
+            assert!(opened == 1 && p.grounded && p.flight.speed == 0.0, "{mode}: {opened} {down:?} {}", p.flight.speed);
         }
     }
 }

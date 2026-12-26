@@ -1,7 +1,11 @@
 //! The flight model: plain Rust with no game types, so `cargo test` flies it without the game.
 //! Every number here is this port's own tuning, not the original mod's.
 
-use super::{feel::Feel, turn::Turn};
+use super::{
+    craft::Craft,
+    feel::{Feel, part},
+    turn::Turn,
+};
 
 /// How the jet flies. Speeds are in blocks per tick: 1.0 is 20 blocks a second.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -31,17 +35,34 @@ pub struct Tuning {
     pub radar: bool,
     /// What the speed readout shows for 1.0.
     pub shown: f32,
+    /// Its nose can leave its way far behind.
+    pub loose: Option<Loose>,
+    /// Speed its brake parachutes take in a tick, on top of the wheels' brakes.
+    pub chutes: Option<f64>,
 }
 
-/// The speed modes, in the order the button steps through them.
+/// A jet whose nozzles point its nose where no wing could: with the stick held back and a hard pull
+/// the nose comes round at once, while the jet itself goes on the way it went, broadside to the air
+/// and braked by it. Up and back again that is a cobra; let go of on the way round, a turn on the spot.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Loose {
+    /// Degrees a tick the nose turns then.
+    turn: f32,
+    /// How much of the way to the nose its path still comes round in a tick.
+    grip: f64,
+    /// How much of its speed the air takes in a tick, broadside.
+    drag: f64,
+}
+
+/// The F-22's speed modes, in the order the button steps through them.
 pub const MODES: [Tuning; 4] = [
     Tuning {
         name: "SLOW", dry: 0.9, burner: 1.3, high: None, takeoff: 0.5, stall: 0.35, accel: 0.02, gravity: 0.006,
-        bleed: 0.0, turn: 10.0, corner: 9.0, roll: 26.0, least: 0.7, radar: false, shown: 72.0,
+        bleed: 0.0, turn: 10.0, corner: 9.0, roll: 26.0, least: 0.7, radar: false, shown: 72.0, loose: None, chutes: None,
     },
     Tuning {
         name: "FAST", dry: 2.4, burner: 3.6, high: None, takeoff: 0.9, stall: 0.6, accel: 0.03, gravity: 0.015,
-        bleed: 0.0, turn: 10.0, corner: 9.0, roll: 28.0, least: 0.7, radar: false, shown: 72.0,
+        bleed: 0.0, turn: 10.0, corner: 9.0, roll: 28.0, least: 0.7, radar: false, shown: 72.0, loose: None, chutes: None,
     },
     REAL,
     Tuning { name: "REALISTIC + RADAR", least: 1.6, radar: true, ..REAL },
@@ -50,13 +71,57 @@ pub const MODES: [Tuning; 4] = [
 /// than weight, as the real one, and reaches that one's 2,412 km/h: 670 blocks a second.
 const REAL: Tuning = Tuning {
     name: "REALISTIC", dry: 2.2, burner: 4.0, high: Some([24.0, 33.5]), takeoff: 1.1, stall: 0.75, accel: 0.022, gravity: 0.028,
-    bleed: 0.0021, turn: 8.0, corner: 2.6, roll: 24.0, least: 3.5, radar: false, shown: 72.0,
+    bleed: 0.0021, turn: 8.0, corner: 2.6, roll: 24.0, least: 3.5, radar: false, shown: 72.0, loose: None, chutes: None,
 };
+
+/// The Su-57's. A little slower everywhere, 2,135 km/h at the most, which is 593 blocks a second. It
+/// lifts off and lands slower too, and turns harder, until it goes so fast that the F-22 turns inside
+/// it. It pays more speed for its turns.
+pub const FELON: [Tuning; 4] = [
+    Tuning {
+        name: "SLOW", dry: 0.85, burner: 1.25, high: None, takeoff: 0.44, stall: 0.28, accel: 0.02, gravity: 0.006,
+        bleed: 0.0, turn: 12.0, corner: 9.0, roll: 29.0, least: 0.7, radar: false, shown: 72.0, loose: LOOSE, chutes: CHUTES,
+    },
+    Tuning {
+        name: "FAST", dry: 2.25, burner: 3.4, high: None, takeoff: 0.8, stall: 0.5, accel: 0.028, gravity: 0.015,
+        bleed: 0.0, turn: 12.5, corner: 9.0, roll: 31.0, least: 0.7, radar: false, shown: 72.0, loose: LOOSE, chutes: CHUTES,
+    },
+    HEAVY,
+    Tuning { name: "REALISTIC + RADAR", least: 1.5, radar: true, ..HEAVY },
+];
+const HEAVY: Tuning = Tuning {
+    name: "REALISTIC", dry: 2.1, burner: 3.8, high: Some([19.4, 29.65]), takeoff: 0.95, stall: 0.55, accel: 0.021, gravity: 0.028,
+    bleed: 0.0027, turn: 10.5, corner: 2.2, roll: 27.0, least: 3.0, radar: false, shown: 72.0, loose: LOOSE, chutes: CHUTES,
+};
+const LOOSE: Option<Loose> = Some(Loose { turn: 17.0, grip: 0.02, drag: 0.05 });
+const CHUTES: Option<f64> = Some(0.03);
+/// Degrees the nose has to have come round in the last third of a second for the jet to begin to let
+/// go and to do so altogether, so that a gentle turn on the way in to land is none; and the angle
+/// to its way past which it does not take hold again by itself.
+const WHIPS: [f32; 2] = [12.0, 30.0];
+const HOLDS: f32 = 35.0;
+/// Neither the air nor its climb brakes it further than to this much above the speed it takes off at.
+const BRAKED: f64 = 1.05;
+/// Of the speed it takes off at: slower on the ground than this it needs no parachutes.
+const OPENS: f64 = 0.42;
+
 /// The one the pilot starts in: the fastest.
 pub const DEFAULT_MODE: u8 = 2;
 
-pub fn tuning(mode: u8) -> &'static Tuning {
-    MODES.get(usize::from(mode)).unwrap_or(&MODES[DEFAULT_MODE as usize])
+pub fn tuning(craft: Craft, mode: u8) -> &'static Tuning {
+    let modes = craft.frame().modes;
+    modes.get(usize::from(mode)).unwrap_or(&modes[DEFAULT_MODE as usize])
+}
+
+impl Tuning {
+    /// The same jet when it has let go of the air so far, from 0 to 1.
+    fn freed(&self, by: f32) -> Self {
+        let Some(l) = self.loose.filter(|_| by > 0.0) else { return *self };
+        let turn = self.turn.max(l.turn);
+        // It is the engines that turn it now, at any speed.
+        let slow = self.takeoff * (1.0 - 0.6 * f64::from(by));
+        Self { turn: self.turn + (turn - self.turn) * by, corner: self.corner.max(LOW_SPEED * f64::from(by)), takeoff: slow, ..*self }
+    }
 }
 
 /// The stick as the jet reads it: `[side, forward]`. The way it is pushed most wins, so that a
@@ -121,6 +186,7 @@ pub struct Controls {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Flight {
+    pub craft: Craft,
     pub throttle: f64,
     pub speed: f64,
     pub yaw: f32,
@@ -143,6 +209,12 @@ pub struct Flight {
     /// Ticks of such a push so far.
     pub held_up: f32,
     pub mode: u8,
+    /// It has let go of the air, how far, from 0 to 1, and how far the nose has just come round.
+    pub free: bool,
+    pub loose: f32,
+    pub whip: f32,
+    /// The brake parachutes are out.
+    pub chutes: bool,
 }
 
 /// `degrees` brought to -180..180.
@@ -170,10 +242,13 @@ impl Flight {
         // What goes a part `by` of its way in a tick goes this much in `ticks`.
         let some = |by: f64| 1.0 - (1.0 - by).powf(dt);
         self.mode = c.mode;
-        let t = tuning(c.mode);
         let push = f64::from(finite(c.throttle).clamp(-1.0, 1.0));
         let side = finite(c.side).clamp(-1.0, 1.0);
-        self.throttle = (self.throttle + push * THROTTLE_STEP * dt).clamp(0.0, 1.0);
+        self.let_go(push, grounded, ticks);
+        let t = &self.tuned(c.mode);
+        // The engines stay up while they alone hold the nose.
+        let least = if self.free { self.throttle.min(0.7) } else { 0.0 };
+        self.throttle = (self.throttle + push * THROTTLE_STEP * dt).clamp(least, 1.0);
         if self.throttle < 1.0 {
             (self.burner, self.armed, self.held_up) = (false, false, 0.0);
         } else if push < 0.1 {
@@ -199,10 +274,24 @@ impl Flight {
             (false, false) if self.speed > burner => 0.05,
             (false, false) => 0.012,
         } * dt;
+        // Broadside it is not pushed on the way it goes.
+        let was = self.speed;
+        let along = if self.loose > 0.0 { f64::from(self.astray()).to_radians().cos() } else { 1.0 };
+        let rate = if target > self.speed { rate * along.max(0.0) } else { rate };
         self.speed += (target - self.speed).clamp(-rate, rate);
+        self.chutes = t.chutes.is_some() && grounded && push < 0.1 && self.speed > 0.06 && (self.chutes || push < -0.4 && self.speed > t.takeoff * OPENS);
+        if let Some(by) = t.chutes.filter(|_| self.chutes) {
+            self.speed -= by * dt;
+        }
         if !grounded {
-            self.speed -= forward(self.yaw, self.pitch)[1] * t.gravity * dt;
-            self.speed -= f64::from(self.turn.abs()) * t.bleed * self.speed * dt;
+            let climbs = if self.loose > 0.0 { self.way[1] } else { forward(self.yaw, self.pitch)[1] };
+            self.speed -= climbs * t.gravity * dt;
+            self.speed -= f64::from(self.turn.abs()) * t.bleed * self.speed * dt * f64::from(1.0 - self.loose);
+        }
+        if let Some(l) = t.loose.filter(|_| self.loose > 0.0) {
+            let least = tuning(self.craft, self.mode).takeoff * BRAKED;
+            let brakes = l.drag * (1.0 - along) * f64::from(self.loose) * self.speed * dt;
+            self.speed = (self.speed - brakes).max(was.min(least));
         }
         self.speed = self.speed.clamp(0.0, (burner * 1.15).min(MAX_SPEED).max(self.speed.min(MAX_SPEED)));
 
@@ -268,7 +357,8 @@ impl Flight {
         let grip = if grounded || self.way == [0.0; 3] {
             1.0
         } else {
-            some(if self.speed > LOW_SPEED { GRIP_FAST } else { GRIP })
+            let holds = if self.speed > LOW_SPEED { GRIP_FAST } else { GRIP };
+            some(t.loose.map_or(holds, |l| holds + (l.grip - holds) * f64::from(self.loose)))
         };
         let f: [f64; 3] = std::array::from_fn(|i| self.way[i] + (nose[i] - self.way[i]) * grip);
         let long = f.iter().map(|v| v * v).sum::<f64>().sqrt();
@@ -284,7 +374,31 @@ impl Flight {
     }
 
     pub fn stalling(&self) -> bool {
-        self.speed < tuning(self.mode).stall
+        self.speed < tuning(self.craft, self.mode).stall
+    }
+
+    /// How it flies in `mode` as it is now.
+    pub fn tuned(&self, mode: u8) -> Tuning {
+        tuning(self.craft, mode).freed(self.loose)
+    }
+
+    /// Degrees between its nose and the way it goes.
+    pub fn astray(&self) -> f32 {
+        if self.way == [0.0; 3] { 0.0 } else { super::aim::angle(self.way, forward(self.yaw, self.pitch)) }
+    }
+
+    /// Whether the nose leaves its way behind now: a hard pull with the stick held back starts it,
+    /// and the stick let go of ends it.
+    fn let_go(&mut self, push: f64, grounded: bool, ticks: f32) {
+        self.whip += self.turn.abs() * ticks - self.whip * part(ticks, 6.0);
+        let can = tuning(self.craft, self.mode).loose.is_some() && !grounded && push < -0.5 && self.speed < LOW_SPEED;
+        self.free = can && if self.free { self.turn.abs() > 1.5 || self.astray() > HOLDS } else { self.whip > WHIPS[1] };
+        let to = match can {
+            true if self.free => 1.0,
+            true => ((self.whip - WHIPS[0]) / (WHIPS[1] - WHIPS[0])).clamp(0.0, 1.0),
+            false => 0.0,
+        };
+        self.loose = if to > self.loose { self.loose + (to - self.loose) * part(ticks, 1.2) } else { (self.loose - 0.14 * ticks).max(to) };
     }
 }
 
@@ -331,7 +445,7 @@ mod tests {
         at
     }
     fn cruise(mode: u8) -> Flight {
-        Flight { throttle: 1.0, speed: tuning(mode).dry, mode, ..Default::default() }
+        Flight { throttle: 1.0, speed: tuning(Craft::Raptor, mode).dry, mode, ..Default::default() }
     }
     const ALL: [u8; 4] = [0, 1, 2, 3];
 
@@ -363,7 +477,7 @@ mod tests {
         for mode in ALL {
             for grounded in [true, false] {
                 let c = Controls { throttle: 0.3, side: 0.4, mode, ..Default::default() };
-                let start = Flight { throttle: 0.6, speed: tuning(mode).takeoff * 0.9, mode, down: grounded, ..Default::default() };
+                let start = Flight { throttle: 0.6, speed: tuning(Craft::Raptor, mode).takeoff * 0.9, mode, down: grounded, ..Default::default() };
                 let (mut a, mut b) = (start, start);
                 let (mut pa, mut pb) = ([0.0f64; 3], [0.0f64; 3]);
                 for _ in 0..40 {
@@ -390,7 +504,7 @@ mod tests {
             let lifted = (0..400).find(|_| f.step(c, true)[1] > 0.0);
             assert!(lifted.is_some_and(|t| t < 140), "{mode} {lifted:?}");
             // Landing: the throttle is back, and it rolls out.
-            let mut f = Flight { speed: tuning(mode).takeoff * 1.4, throttle: 0.3, mode, down: true, ..Default::default() };
+            let mut f = Flight { speed: tuning(Craft::Raptor, mode).takeoff * 1.4, throttle: 0.3, mode, down: true, ..Default::default() };
             let c = Controls { throttle: -1.0, mode, ..Default::default() };
             assert!((0..200).all(|_| f.step(c, true)[1] <= 0.0) && f.speed < 0.01, "{f:?}");
         }
@@ -413,7 +527,7 @@ mod tests {
     #[test]
     fn a_pull_on_the_runway_carries_on_into_the_climb() {
         for mode in ALL {
-            let mut f = Flight { speed: tuning(mode).takeoff * 1.1, throttle: 1.0, mode, ..Default::default() };
+            let mut f = Flight { speed: tuning(Craft::Raptor, mode).takeoff * 1.1, throttle: 1.0, mode, ..Default::default() };
             let c = Controls { mode, ..Default::default() };
             f.step(Controls { drag: [0.0, -15.0], ..c }, true);
             fly(&mut f, c, false, 40);
@@ -591,7 +705,7 @@ mod tests {
         fly(&mut brief, push, false, 1);
         assert!(brief.burner);
         fly(&mut f, let_go, false, 100);
-        assert!(f.burner && (f.speed - tuning(1).burner).abs() < 0.05, "{f:?}");
+        assert!(f.burner && (f.speed - tuning(Craft::Raptor, 1).burner).abs() < 0.05, "{f:?}");
         fly(&mut f, Controls { throttle: -1.0, ..push }, false, 1);
         assert!(!f.burner);
     }
@@ -621,12 +735,12 @@ mod tests {
         for mode in ALL {
             let mut f = cruise(mode);
             let at = fly(&mut f, Controls { mode, ..Default::default() }, false, 100);
-            assert!(at[1].abs() < 0.01 && (f.speed - tuning(mode).dry).abs() < 0.01);
+            assert!(at[1].abs() < 0.01 && (f.speed - tuning(Craft::Raptor, mode).dry).abs() < 0.01);
         }
         let mut f = cruise(2);
         f.speed = 4.0;
         fly(&mut f, Controls { mode: 0, ..Default::default() }, false, 100);
-        assert!(f.speed <= tuning(0).burner + 0.01, "slow mode slows a fast jet: {f:?}");
+        assert!(f.speed <= tuning(Craft::Raptor, 0).burner + 0.01, "slow mode slows a fast jet: {f:?}");
     }
 
     #[test]
@@ -648,7 +762,7 @@ mod tests {
     #[test]
     fn an_idle_jet_stalls_sinks_and_recovers_with_power() {
         for mode in ALL {
-            let mut f = Flight { speed: tuning(mode).stall * 1.1, ..Default::default() };
+            let mut f = Flight { speed: tuning(Craft::Raptor, mode).stall * 1.1, ..Default::default() };
             let at = fly(&mut f, Controls { mode, ..Default::default() }, false, 120);
             assert!(at[1] < -4.0, "sank {}", at[1]);
             fly(&mut f, Controls { throttle: 1.0, mode, ..Default::default() }, false, 200);
@@ -752,5 +866,45 @@ mod tests {
                 println!("FEEL mode {mode} {name}: half in {half}, most in {most} ticks");
             }
         }
+    }
+
+    #[test]
+    fn brake_parachutes_halve_the_run_and_only_the_su_57_has_them() {
+        let runs = |craft: Craft, mode: u8| -> (f64, bool) {
+            let mut f = Flight { craft, speed: tuning(craft, mode).takeoff, mode, down: true, ..Default::default() };
+            let (mut far, mut open) = (0.0, false);
+            for _ in 0..400 {
+                f.step(Controls { throttle: -1.0, mode, ..Default::default() }, true);
+                far += f.speed;
+                open |= f.chutes;
+            }
+            assert!(f.speed < 0.01 && !f.chutes, "let go of when it stands: {f:?}");
+            (far, open)
+        };
+        for mode in 0..4 {
+            let ((us, off), (them, out)) = (runs(Craft::Raptor, mode), runs(Craft::Felon, mode));
+            println!("{mode}: F-22 {us:.1} blocks, Su-57 {them:.1}");
+            assert!(!off && out && them < us * 0.65, "{mode}: {us} {them}");
+        }
+        // Gone with the stick forward again, and never out in the air.
+        let mut f = Flight { craft: Craft::Felon, speed: 0.8, mode: 1, down: true, ..Default::default() };
+        f.step(Controls { throttle: -1.0, mode: 1, ..Default::default() }, true);
+        assert!(f.chutes);
+        f.step(Controls { throttle: 1.0, mode: 1, ..Default::default() }, true);
+        assert!(!f.chutes);
+        f.step(Controls { throttle: -1.0, mode: 1, ..Default::default() }, false);
+        assert!(!f.chutes);
+    }
+
+    #[test]
+    fn the_su_57_is_slower_and_turns_harder_until_it_is_very_fast() {
+        for mode in 0..4 {
+            let (us, them) = (tuning(Craft::Raptor, mode), tuning(Craft::Felon, mode));
+            assert!(them.dry < us.dry && them.burner < us.burner && them.takeoff < us.takeoff && them.turn > us.turn && them.roll > us.roll);
+            assert_eq!(us.radar, them.radar);
+        }
+        let top = |c| tuning(c, 2).high.unwrap()[1] * 20.0 * 3.6;
+        println!("{:.0} and {:.0} km/h", top(Craft::Raptor), top(Craft::Felon));
+        assert!((top(Craft::Felon) - 2135.0).abs() < 5.0);
     }
 }

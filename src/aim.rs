@@ -174,9 +174,12 @@ pub fn angle(a: [f64; 3], b: [f64; 3]) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::rules::{MODES, tuning};
+    use super::super::{craft::Craft, rules::{self, MODES}};
     use super::*;
 
+    fn tuning(mode: u8) -> &'static Tuning {
+        rules::tuning(Craft::Raptor, mode)
+    }
     fn start() -> Aim {
         Aim::from(Turn::new(20.0, 0.0, 0.0), 0.0)
     }

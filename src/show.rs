@@ -1,24 +1,21 @@
 //! What is to be seen about the jets: flames, vapour, trails, tracers, crashes, and the air and the
 //! clouds that rush by. All of it moves with every frame. No game types.
 use super::brush::{Brush, Kind, Tint, add, dice, dot, long, mix, sub, tint, unit};
-use super::{pilot::P, turn::Turn};
+use super::{
+    craft::{Craft, Look, Thrust},
+    hitbox::AXIS,
+    pilot::P,
+    turn::Turn,
+};
 use std::collections::{HashMap, VecDeque};
 
-/// The jet's middle over its ground point, and where its engines and wing tips are.
-const AXIS: f64 = 1.75;
-const ENGINES: [f64; 2] = [0.5, -0.5];
-const NOZZLE: f64 = -5.28;
-/// How far behind the point about which it swings a nozzle ends.
-const SWINGS: f64 = 0.7;
-const TIP: P = [5.7, AXIS - 0.13, -2.1];
-/// Out of the right wing's root.
-const GUN: P = [-0.95, AXIS + 0.34, 5.6];
 /// Blocks a tick at the speed of sound.
 const SOUND: f64 = 17.15;
 
 /// One jet as this frame shows it.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Seen {
+    pub craft: Craft,
     pub id: u32,
     /// Its ground point, how it is turned, and how it goes, in blocks a tick.
     pub at: P,
@@ -33,8 +30,10 @@ pub struct Seen {
     pub firing: bool,
     pub smoke: Option<u32>,
     pub damage: f32,
-    /// How far up the nozzles point, in degrees.
-    pub thrust: f32,
+    /// How its nozzles stand, left and right.
+    pub thrust: [Thrust; 2],
+    /// What its laser is on, and how much of that is left to see, 1 to 0.
+    pub beam: Option<(P, f32)>,
     /// The ground under it, and whether that is water.
     pub under: Option<(f64, bool)>,
 }
@@ -50,6 +49,14 @@ impl Seen {
     }
     fn speed(&self) -> f64 {
         long(self.go)
+    }
+    fn look(&self) -> &'static Look {
+        &self.craft.frame().look
+    }
+    /// What draws lines behind it: left tip, right tip, left engine, right engine.
+    fn ends(&self) -> [P; 4] {
+        let Look { tip: [x, y, z], nozzles: [left, right], .. } = *self.look();
+        [[x, y, z], [-x, y, z], left, right].map(|p| self.on(p))
     }
 }
 
@@ -218,8 +225,7 @@ impl Show {
         let vapour = if j.gear { 0.0 } else { (pulls.max(sonic * 0.8).max(smooth(speed, 9.0, 26.0) * 0.42)) as f32 };
         let trail = if j.throttle > 0.3 && speed > 1.5 { smooth(j.at[1], 210.0, 300.0) as f32 * 0.5 } else { 0.0 };
         if wake.knots.back().is_none_or(|k| time - k.born > 0.5) {
-            let at = [TIP, [-TIP[0], TIP[1], TIP[2]], [ENGINES[0], AXIS, NOZZLE], [ENGINES[1], AXIS, NOZZLE]].map(|p| j.on(p));
-            wake.knots.push_back(Knot { at, born: time, vapour, trail, smoke: j.smoke.filter(|_| !j.gear) });
+            wake.knots.push_back(Knot { at: j.ends(), born: time, vapour, trail, smoke: j.smoke.filter(|_| !j.gear) });
             if wake.knots.len() > 280 {
                 wake.knots.pop_front();
             }
@@ -233,7 +239,8 @@ impl Show {
             *left = (*left - n * each).min(each);
             n as u32
         };
-        let rounds = if j.firing { steps(&mut wake.round, dt, 0.8) } else { 0 };
+        let [each, thick] = j.look().tracer;
+        let rounds = if j.firing { steps(&mut wake.round, dt, each) } else { 0 };
         let above = j.under.map(|(h, _)| j.at[1] - h);
         let low = above.map_or(0.0, |a| 1.0 - smooth(a, 5.0, 24.0));
         let wash = !j.grounded && low > 0.02 && speed > 1.6;
@@ -252,14 +259,15 @@ impl Show {
         for i in 0..rounds {
             let aim = [self.within(0.006), self.within(0.006), 1.0];
             let go = add(j.go, j.way(aim), 24.0);
-            let at = add(j.on(GUN), go, f64::from(i) * 0.5 + 0.2);
-            let p = Puff { kind: Kind::Streak, at, go, drag: 0.0, rise: 0.0, born: time, life: 7.0, size: [0.11, 0.08], tint: [1.0, 0.82, 0.40, 1.0], seed: 1, spin: 0.0 };
+            let at = add(j.on(j.look().gun), go, f64::from(i) * 0.5 + 0.2);
+            let p = Puff { kind: Kind::Streak, at, go, drag: 0.0, rise: 0.0, born: time, life: 7.0, size: [thick, thick * 0.73], tint: [1.0, 0.82, 0.40, 1.0], seed: 1, spin: 0.0 };
             self.puff(p);
         }
         if landed && speed > 0.7 {
-            for x in [1.15, -1.15] {
+            let [x, up, z] = j.look().wheels;
+            for x in [x, -x] {
                 for _ in 0..7 {
-                    let at = add(j.on([x, 0.2, -1.2]), j.go, -self.roll());
+                    let at = add(j.on([x, up, z]), j.go, -self.roll());
                     let go = [self.within(0.05), 0.03 + self.roll() * 0.05, self.within(0.05)];
                     let p = Puff { kind: Kind::Puff, at, go: add(go, j.go, 0.25), drag: 0.12, rise: 0.0, born: time, life: 22.0 + self.roll() * 14.0, size: [0.4, 2.3], tint: [0.88, 0.89, 0.92, 0.62], seed: (self.roll() * 64.0) as u32, spin: self.roll() as f32 * 6.0 };
                     self.puff(p);
@@ -286,7 +294,8 @@ impl Show {
             }
         }
         for _ in 0..hurt {
-            let at = j.on([self.within(0.5), AXIS + 0.2, -3.5]);
+            let [x, up, z] = j.look().hurt;
+            let at = j.on([x + self.within(0.5), up, z]);
             let hot = if j.damage > 75.0 { 0.75 } else { 0.0 };
             let p = Puff { kind: Kind::Fire, at, go: j.go.map(|v| v * 0.55), drag: 0.2, rise: 0.004, born: time, life: 40.0, size: [0.7, 3.4], tint: [0.8, 0.16, 0.0, hot], seed: (self.roll() * 64.0) as u32, spin: self.roll() as f32 * 6.0 };
             self.puff(p);
@@ -376,9 +385,11 @@ impl Show {
             flames(b, j, time);
             lights(b, j, time);
             if j.firing && dice((time * 3.0) as i32, j.id as i32, 0, 5) > 0.35 {
-                b.dot(Kind::Spark, 2, add(j.on(GUN), j.go, 0.0), 1.5, time as f32, [1.0, 0.85, 0.5, 1.0]);
-                b.dot(Kind::Glow, 2, j.on(GUN), 1.3, 0.0, [1.0, 0.7, 0.3, 0.9]);
+                let (gun, big) = (j.on(j.look().gun), (j.look().tracer[1] / 0.11).sqrt());
+                b.dot(Kind::Spark, 2, gun, 1.5 * big, time as f32, [1.0, 0.85, 0.5, 1.0]);
+                b.dot(Kind::Glow, 2, gun, 1.3 * big, 0.0, [1.0, 0.7, 0.3, 0.9]);
             }
+            laser(b, j, time);
         }
         for s in spots {
             let far = long(sub(s.at, b.eye));
@@ -398,7 +409,7 @@ impl Show {
         let time = self.time;
         // From where the jet is in this very frame.
         let head = w.knots.back().zip(jet).map(|(k, j)| Knot {
-            at: [TIP, [-TIP[0], TIP[1], TIP[2]], [ENGINES[0], AXIS, NOZZLE], [ENGINES[1], AXIS, NOZZLE]].map(|p| j.on(p)),
+            at: j.ends(),
             born: time,
             ..*k
         });
@@ -451,23 +462,34 @@ fn puff(b: &mut Brush, p: &Puff, t: f64) {
     }
 }
 
+/// The beam that blinds a missile, thin and flickering, and the blinded eye at its end.
+fn laser(b: &mut Brush, j: &Seen, time: f64) {
+    let Some((from, (at, left))) = j.look().laser.map(|p| j.on(p)).zip(j.beam) else { return };
+    let a = left.sqrt() * (0.75 + 0.25 * (time * 5.0).sin() as f32);
+    let thin = (long(sub(from, b.eye)) * 0.0022).clamp(0.025, 0.12);
+    for (wide, tint) in [(thin * 3.2, [1.0, 0.10, 0.16, 0.45 * a]), (thin, [1.0, 0.72, 0.70, a])] {
+        b.band(0, [(from, wide, tint), (at, wide, tint)].into_iter());
+    }
+    b.dot(Kind::Glow, 5, from, 0.7, 0.0, [1.0, 0.25, 0.25, a]);
+    b.dot(Kind::Spark, 5, at, (2.4f64).max(long(sub(at, b.eye)) * 0.03), time as f32, [1.0, 0.55, 0.5, a]);
+}
+
 fn flames(b: &mut Brush, j: &Seen, time: f64) {
     if j.throttle < 0.03 {
         return;
     }
     let power = f64::from(j.throttle);
     let burner = if j.burner { 1.0f32 } else { 0.0 };
-    let (sin, cos) = f64::from(j.thrust).to_radians().sin_cos();
-    let back = j.way([0.0, sin, -cos]);
-    let (right, up) = (j.way([1.0, 0.0, 0.0]), j.way([0.0, cos, sin]));
+    let right = j.way([1.0, 0.0, 0.0]);
+    let [broad, flat] = j.look().flame;
     let fast = (j.speed() / 20.0).min(1.0);
     let strong = if j.burner { 1.0 } else { 0.22 + 0.45 * j.throttle };
-    for (n, x) in ENGINES.into_iter().enumerate() {
+    for (n, t) in j.thrust.into_iter().enumerate() {
         let seed = j.id.wrapping_mul(2) + n as u32;
-        let root = j.on([x, AXIS + SWINGS * sin, NOZZLE + SWINGS * (1.0 - cos)]);
+        let (x, root, back, up) = (t.root[0], j.on(t.root), j.way(t.back), j.way(t.up));
         let beat = 1.0 + 0.045 * (time * 2.9 + x * 9.0).sin() + 0.035 * (time * 6.7 + x * 3.0).sin();
         let length = if j.burner { 6.6 + 3.0 * fast } else { 0.7 + 1.9 * power } * beat;
-        let wide = if j.burner { 0.66 } else { 0.40 };
+        let wide = if j.burner { 0.66 } else { 0.40 } * broad;
         // From behind a flame is a tunnel of light, from the side a tongue.
         let see = unit(sub(root, b.eye), back);
         let end_on = dot(see, back).abs();
@@ -485,7 +507,7 @@ fn flames(b: &mut Brush, j: &Seen, time: f64) {
                 continue;
             }
             let c = [t as f32, burner, 0.0, a];
-            b.plate(Kind::Disc, seed + i as u32, add(root, back, length * t), right.map(|v| v * r), up.map(|v| v * r * (0.62 + 0.38 * t)), c);
+            b.plate(Kind::Disc, seed + i as u32, add(root, back, length * t), right.map(|v| v * r), up.map(|v| v * r * (flat + (1.0 - flat) * t)), c);
         }
         if j.burner {
             // The bright knots in it.
@@ -530,7 +552,7 @@ fn cone(b: &mut Brush, j: &Seen) {
     let pulls = (smooth(j.pull.abs().into(), 2.6, 7.0) * smooth(speed, 1.0, 2.0)) as f32;
     if pulls > 0.02 && !j.gear {
         for s in [1.0, -1.0] {
-            for (x, z, u, v, seed) in [(2.5, -1.4, 1.9, 2.6, 11u32), (4.0, -2.4, 1.7, 1.9, 12)] {
+            for ([x, z, u, v], seed) in j.look().mist.into_iter().zip(11u32..) {
                 let at = j.on([s * x, AXIS + 0.42, z]);
                 b.plate(Kind::Puff, seed, at, j.way([u, 0.0, 0.0]), j.way([0.0, 0.18, v]), [1.0, 1.0, 1.0, 0.62 * pulls]);
             }
@@ -540,13 +562,14 @@ fn cone(b: &mut Brush, j: &Seen) {
 
 /// The lamps on its wing tips and tail.
 fn lights(b: &mut Brush, j: &Seen, time: f64) {
+    let ([wing, fin], right) = (j.look().lamps, |[x, y, z]: P| [-x, y, z]);
     let beat = (time / 26.0).fract();
     let flash = if beat < 0.06 || (0.12..0.18).contains(&beat) { 1.0 } else { 0.0 };
     for (at, c, a) in [
-        ([5.72, AXIS - 0.1, -1.6], [1.0, 0.12, 0.10], 0.55),
-        ([-5.72, AXIS - 0.1, -1.6], [0.10, 1.0, 0.25], 0.55),
-        ([2.26, AXIS + 2.55, -4.0], [1.0, 1.0, 1.0], flash),
-        ([-2.26, AXIS + 2.55, -4.0], [1.0, 1.0, 1.0], flash),
+        (wing, [1.0, 0.12, 0.10], 0.55),
+        (right(wing), [0.10, 1.0, 0.25], 0.55),
+        (fin, [1.0, 1.0, 1.0], flash),
+        (right(fin), [1.0, 1.0, 1.0], flash),
     ] {
         let at = j.on(at);
         let far = long(sub(at, b.eye));
@@ -569,7 +592,8 @@ fn shade(b: &mut Brush, j: &Seen) {
     let wing = flat[0].hypot(flat[2]).max(0.2);
     let soft = 1.0 + above.max(0.0) / 60.0;
     let at = |z: f64| add([j.at[0], ground + 0.07 + above.max(0.0) * 0.004, j.at[2]], way, z);
-    for (z, u, v, a) in [(0.6, 1.7, 8.6, a), (-2.6, 6.2 * wing, 2.7, a * 0.8), (-6.0, 3.6 * wing, 1.6, a * 0.6)] {
+    for ([z, u, v], (wing, a)) in j.look().shadow.into_iter().zip([(1.0, a), (wing, a * 0.8), (wing, a * 0.6)]) {
+        let u = u * wing;
         b.plate(Kind::Shade, 1, at(z), side.map(|v| v * u * soft), way.map(|w| w * v * soft), [0.0, 0.0, 0.0, a]);
     }
 }
@@ -677,7 +701,7 @@ mod tests {
     use super::*;
 
     fn jet(z: f64, speed: f64) -> Seen {
-        Seen { id: 7, at: [0.0, 90.0, z], go: [0.0, 0.0, speed], throttle: 1.0, burner: true, under: Some((80.0, true)), ..Seen::default() }
+        Seen { thrust: Craft::Raptor.thrust([0.0; 3]), id: 7, at: [0.0, 90.0, z], go: [0.0, 0.0, speed], throttle: 1.0, burner: true, under: Some((80.0, true)), ..Seen::default() }
     }
     fn brush(z: f64) -> Brush {
         Brush::new([0.0, 95.0, z - 15.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0])

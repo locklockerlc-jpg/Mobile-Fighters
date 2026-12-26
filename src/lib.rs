@@ -8,6 +8,7 @@ mod arms;
 mod brush;
 mod camera;
 mod colors;
+mod craft;
 mod desk;
 mod effects;
 mod feel;
@@ -20,10 +21,12 @@ mod radar;
 mod rules;
 mod seen;
 mod show;
+mod su57;
 mod turn;
 mod ui;
 mod voice;
 
+use craft::Craft;
 use mod_api::*;
 use rules::{Controls, Flight};
 use std::collections::{HashMap, HashSet};
@@ -32,22 +35,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use turn::Turn;
 
-const JET: &str = "mobile_fighters:fighter";
 /// The fireball a lost jet leaves: an entity, so that it is drawn as the jet is.
 const FIREBALL: &str = "mobile_fighters:fireball";
 const MISSILE: &str = "mobile_fighters:missile";
-/// What the jet is called on the screen.
-const AIRCRAFT: &str = "F-22 RAPTOR";
 const MOD: &str = "mobile_fighters";
-/// The item that parks the jet.
-const ITEM: &str = "mobile_fighters:fighter";
+/// The F-22's sheet, which has the plain colours that missiles, parachutes and fireballs are painted with.
 const TEXTURE: &str = "mobile_fighters:entity/fighter";
-/// The pilot's place in the jet: up, and ahead of its middle.
-const SEAT: [f64; 2] = [0.85, 5.2];
 /// Ticks without word from the pilot's client before the stick is taken as let go.
 const STALE: u32 = 20;
-const GUN_RANGE: f64 = 160.0;
-const GUN_DAMAGE: f32 = 7.0;
 /// What stops at the jet's skin.
 const SHOTS: [&str; 5] = [
     "minecraft:arrow",
@@ -107,6 +102,8 @@ struct Flown {
     armed: bool,
     grounded: bool,
     guided: bool,
+    /// The brake parachutes are out.
+    chutes: bool,
     /// The hardest blow, a wing that caught on something, and water under it.
     blow: f32,
     scraped: bool,
@@ -179,6 +176,7 @@ const SOUND: f64 = 17.15;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Wire)]
 struct Panel {
     entity: u32,
+    craft: Craft,
     throttle: f32,
     speed: f32,
     roll: f32,
@@ -218,6 +216,13 @@ struct Panel {
     /// Degrees the nose is off the pilot's aim, for a climb the radar flies.
     lean: f32,
     firing: bool,
+    /// The brake parachutes are out.
+    chutes: bool,
+    /// How far the laser is on the way to its next shot, 0 to 1, how often it has blinded a missile,
+    /// so that each time is seen once, and where that was the last time.
+    charge: f32,
+    lasers: u8,
+    beam: [f64; 3],
     /// How often the server has put the jet somewhere itself: the pilot's client goes there.
     moved: u8,
     /// The last word of its pilot's client that the server has heard.
@@ -342,6 +347,11 @@ struct Jet {
     hunted: u32,
     /// What missiles did to it since its last tick.
     struck: f64,
+    /// How often its laser has blinded a missile, and where the last one was.
+    lasers: u8,
+    beam: [f64; 3],
+    /// Its brake parachutes were out last tick.
+    braked: bool,
     /// In the water.
     wet: bool,
     /// Where it was left last tick, how often it was found or put elsewhere, and how far the
@@ -371,10 +381,14 @@ const SPEAKS_UP: u32 = 10;
 const GOES_ON: u32 = 6;
 
 impl Jet {
+    fn new(flight: Flight) -> Self {
+        Self { rack: arms::Rack::of(flight.craft), flight, ..Self::default() }
+    }
+
     /// Goes by where its pilot's client has flown it, with the stick and the ticks since that came:
     /// how far that is from `at`. None for a jet the server flies.
     fn led(&mut self, stick: Option<(Stick, u32)>, at: [f64; 3]) -> Option<([f64; 3], Flown)> {
-        let t = rules::tuning(self.flight.mode);
+        let t = rules::tuning(self.flight.craft, self.flight.mode);
         let top = t.high.map_or(t.burner, |h| h[1]).max(rules::LOW_SPEED) * 1.15 + 1.0;
         self.slack = (self.slack + top).min(top * 60.0);
         if self.left.take().is_some_and(|l| far(l, at) > 0.05) {
@@ -414,6 +428,7 @@ impl Jet {
             burner: f.burner,
             armed: f.armed,
             down: f.grounded,
+            chutes: f.chutes,
             mode: stick.mode,
             fall: 0.0,
             way: [0.0; 3],
@@ -451,6 +466,7 @@ struct Shot {
     /// What the bay's throw still adds to that.
     kick: [f64; 3],
     age: u32,
+    craft: Craft,
     jet: EntityRef,
     pilot: EntityRef,
 }
@@ -506,6 +522,10 @@ struct ClientState {
     sprint: bool,
     /// By jet: how far its wheels have turned, in radians, and how far out they are, 0 to 1.
     wheels: HashMap<u32, [f32; 2]>,
+    /// By jet: how far its brake parachutes are open, 0 to 1.
+    brakes: HashMap<u32, f32>,
+    /// By jet: what its laser is on, and for how many ticks more.
+    beams: HashMap<u32, ([f64; 3], u32)>,
     /// Jets heard of since the last tick.
     moved: Vec<u32>,
     /// Crashes still burning, and their age.
@@ -554,9 +574,9 @@ struct ClientState {
     /// By jet: the attitude it is drawn at, last tick and now. It goes after the panels at an even
     /// pace, for they do not come one a tick.
     drawn: HashMap<u32, (Turn, Turn)>,
-    /// By jet: how far its tail is swung for a pull and for a roll, in degrees, last tick and now,
-    /// and how it was turned.
-    tails: HashMap<u32, ([[f32; 2]; 2], Turn)>,
+    /// By jet: how far its tail is swung for a pull, for a roll and for a turn of the nose, in degrees,
+    /// last tick and now, and how it was turned.
+    tails: HashMap<u32, ([[f32; 3]; 2], Turn)>,
     /// Which of the camera's views the pilot has.
     view: usize,
     /// The view's name still shows large for so many ticks.
@@ -649,6 +669,7 @@ impl Own {
     /// Takes over the jet as the server's panel has it.
     fn from(p: &Panel) -> Self {
         let flight = Flight {
+            craft: p.craft,
             throttle: p.throttle.into(),
             speed: p.speed.into(),
             yaw: p.yaw,
@@ -702,6 +723,7 @@ impl Own {
             guided: p.guided,
             pull_up: self.pull_up,
             grounded: p.grounded,
+            chutes: f.chutes,
             lean: p.lean,
             missiles: self.aboard()[0],
             salvos: self.aboard()[1],
@@ -725,6 +747,7 @@ impl Own {
             armed: p.flight.armed,
             grounded: p.grounded,
             guided: p.guided,
+            chutes: p.flight.chutes,
             blow: p.blow as f32,
             scraped: p.scraped,
             splashed: p.splashed,
@@ -756,6 +779,17 @@ impl Panel {
     fn turn(&self) -> Turn {
         Turn::new(self.yaw, self.pitch, self.roll)
     }
+    fn pose(&self) -> hitbox::Pose {
+        hitbox::Pose { craft: self.craft, at: self.at, yaw: self.yaw, pitch: self.pitch, roll: self.roll }
+    }
+}
+
+/// Ticks a laser is seen on what it blinds.
+const BEAMS: u32 = 12;
+
+/// Brake parachutes open in a moment. Let go of they are gone.
+fn opens(open: &mut f32, out: bool, ticks: f32) {
+    *open = if out { (*open + 0.11 * ticks).min(1.0) } else { 0.0 };
 }
 
 impl Default for ClientState {
@@ -770,6 +804,8 @@ impl Default for ClientState {
             sprint: false,
             announce: 0,
             wheels: HashMap::new(),
+            brakes: HashMap::new(),
+            beams: HashMap::new(),
             moved: Vec::new(),
             blasts: Vec::new(),
             noticed: Vec::new(),
@@ -866,9 +902,9 @@ impl ClientState {
         self.drawn.retain(|id, _| self.panels.contains_key(id));
         // The tail goes with what the jet does, or shows what makes it do that.
         for (id, (_, now)) in &self.drawn {
-            let (tail, was) = self.tails.entry(*id).or_insert(([[0.0; 2]; 2], *now));
-            let [down, _, left_up] = was.to(*now);
-            let want = [-down * 3.2, left_up * 0.9].map(|v| v.clamp(-20.0, 20.0) as f32);
+            let (tail, was) = self.tails.entry(*id).or_insert(([[0.0; 3]; 2], *now));
+            let [down, aside, left_up] = was.to(*now);
+            let want = [-down * 3.2, left_up * 0.9, aside * 1.6].map(|v| v.clamp(-20.0, 20.0) as f32);
             *tail = [tail[1], std::array::from_fn(|i| tail[1][i] + (want[i] - tail[1][i]) * 0.45)];
             *was = *now;
         }
@@ -892,8 +928,8 @@ impl ClientState {
     }
 
     /// How far the tail of jet `id` is swung.
-    fn swung(&self, id: u32, partial: f32) -> [f32; 2] {
-        self.tails.get(&id).map_or([0.0; 2], |([a, b], _)| std::array::from_fn(|i| a[i] + (b[i] - a[i]) * partial))
+    fn swung(&self, id: u32, partial: f32) -> [f32; 3] {
+        self.tails.get(&id).map_or([0.0; 3], |([a, b], _)| std::array::from_fn(|i| a[i] + (b[i] - a[i]) * partial))
     }
 
     /// Where the pilot's jet will be when the tick to come ends: the game draws its pilot on the way
@@ -932,6 +968,11 @@ impl ClientState {
         held && (!flies || self.leaving > desk::LEAVES)
     }
 
+    /// The kind of jet this player flies.
+    fn flies(&self) -> Craft {
+        self.riding.and_then(|id| self.panels.get(&id)).map(|p| p.1.craft).unwrap_or_default()
+    }
+
     /// Whether the cannon is held.
     fn fires(&self) -> bool {
         if phone() { self.keys.jump } else { self.desk.holds }
@@ -955,6 +996,10 @@ impl ClientState {
 
     /// One tick of what shows for a while only.
     fn fade(&mut self) {
+        self.beams.retain(|_, b| {
+            b.1 = b.1.saturating_sub(1);
+            b.1 > 0
+        });
         self.changed.1 = self.changed.1.saturating_sub(1);
         self.announce = self.announce.saturating_sub(1);
         self.view_named = self.view_named.saturating_sub(1);
@@ -1038,8 +1083,9 @@ impl ClientState {
         let out = f32::from(u8::from(own.pilot.gear()));
         *down += (out - *down).clamp(-0.05 * ticks, 0.05 * ticks);
         if own.pilot.grounded {
-            *spin = (*spin - own.pilot.speed() as f32 / 0.38 * ticks) % std::f32::consts::TAU;
+            *spin = (*spin - own.pilot.speed() as f32 / own.pilot.flight.craft.frame().tyre * ticks) % std::f32::consts::TAU;
         }
+        opens(self.brakes.entry(jet).or_default(), own.pilot.flight.chutes, ticks);
         self.camera.orbit = self.orbit;
         self.shot = Some(self.camera.follow(&own.pilot, self.stunt, ticks, sight));
     }
@@ -1080,6 +1126,12 @@ impl ClientState {
         }
         if now.gear != last.gear {
             cue("landing_gear", 0.7);
+        }
+        if now.chutes && !last.chutes {
+            cue("parachute_open", 0.9);
+        }
+        if now.lasers != last.lasers {
+            cue("weapon_select", 1.0);
         }
         if passes_sound(last.speed, now.speed) {
             cue("sonic_boom", 1.0);
@@ -1148,7 +1200,7 @@ impl ClientState {
             let id = (jet ^ self.serial.rotate_left(16)) | 1 << 31;
             let at = std::array::from_fn(|i| at[i] + place[i] + if i == 1 { hitbox::AXIS } else { 0.0 });
             let kick = turn.apply(kick);
-            self.darts.push(arms::Dart::new(id, at, go, kick, mark.filter(|_| own.told.lock >= 1.0)));
+            self.darts.push(arms::Dart::new(own.pilot.flight.craft, id, at, go, kick, mark.filter(|_| own.told.lock >= 1.0)));
         }
         // The server's own of them.
         if own.told.shot != 0 && !self.mirrored.contains(&own.told.shot) {
@@ -1161,6 +1213,16 @@ impl ClientState {
 
     /// Takes in a panel. The pilot gets each twice, and which comes first is no matter.
     fn hear(&mut self, panel: Panel) {
+        let known = match self.own.filter(|_| self.riding == Some(panel.entity)) {
+            Some(own) => Some(own.told),
+            None => self.panels.get(&panel.entity).map(|p| p.1),
+        };
+        if panel.tick != u32::MAX && known.is_some_and(|k| k.lasers != panel.lasers) {
+            self.beams.insert(panel.entity, (panel.beam, BEAMS));
+            if self.riding == Some(panel.entity) {
+                self.changed = ("LASER: MISSILE BLINDED", 50);
+            }
+        }
         if panel.mine {
             self.mine = Some(Bridge { jet: panel.entity, quiet: 0 });
         } else if panel.tick == u32::MAX && self.mine.is_some_and(|m| m.jet == panel.entity) {
@@ -1183,8 +1245,9 @@ impl ClientState {
             let [spin, down] = self.wheels.entry(panel.entity).or_insert([0.0, out]);
             *down += (out - *down).clamp(-0.05, 0.05);
             if panel.gear {
-                *spin = (*spin - panel.speed / 0.38) % std::f32::consts::TAU;
+                *spin = (*spin - panel.speed / panel.craft.frame().tyre) % std::f32::consts::TAU;
             }
+            opens(self.brakes.entry(panel.entity).or_default(), panel.chutes, 1.0);
             if self.moved.len() < 64 {
                 self.moved.push(panel.entity);
             }
@@ -1364,8 +1427,6 @@ impl Kept {
 #[derive(Default)]
 struct Mod {
     kept: OnceLock<Kept>,
-    /// The shape, for drawing a jet the game hides.
-    quads: OnceLock<Vec<model::Quad>>,
     server: Arc<Mutex<ServerState>>,
     client: Arc<Mutex<ClientState>>,
     stick: OnceLock<ToServer<Stick>>,
@@ -1409,7 +1470,7 @@ struct Puffs {
 /// How `jet` stands, by the game's own record of it.
 fn pose(host: &dyn Host, jet: EntityRef, roll: f32) -> Option<hitbox::Pose> {
     let [yaw, pitch] = jet.rotation(host)?;
-    Some(hitbox::Pose { at: jet.position(host)?, yaw, pitch, roll })
+    Some(hitbox::Pose { craft: craft(host, jet)?, at: jet.position(host)?, yaw, pitch, roll })
 }
 
 /// The effect that holds a parachute's rider up.
@@ -1534,6 +1595,7 @@ impl Mod {
                     continue;
                 }
                 let mut j = show::Seen {
+                    craft: now.craft,
                     id: *id,
                     at: brush::mix(last.at, now.at, partial),
                     turn: c.attitude(*id, partial as f32).unwrap_or_else(|| now.turn()),
@@ -1546,7 +1608,8 @@ impl Mod {
                     firing: now.firing,
                     smoke: (now.smoke > 0).then(|| ui::SMOKES[usize::from(now.smoke).min(ui::SMOKES.len() - 1)].1),
                     damage: now.damage,
-                    thrust: model::swung(model::Part::Nozzle, c.swung(*id, partial as f32)).map_or(0.0, |s| s.0),
+                    thrust: now.craft.thrust(c.swung(*id, partial as f32)),
+                    beam: c.beams.get(id).map(|(at, left)| (*at, *left as f32 / BEAMS as f32)),
                     under: None,
                 };
                 if let Some(own) = c.own.filter(|_| c.riding == Some(*id)) {
@@ -1763,7 +1826,7 @@ impl Mod {
         // A badly hurt jet trails smoke.
         let smoke = ParticleOptions::simple(puffs.column);
         for (_, now) in jets.iter().filter(|(_, now)| now.damage > 50.0) {
-            let pose = hitbox::Pose { at: now.at, yaw: now.yaw, pitch: now.pitch, roll: now.roll };
+            let pose = now.pose();
             let _ = host.add_particle(&smoke, pose.world([0.6, 2.1, -4.0]), [0.0, 0.03, 0.0]);
         }
         // Vapour off the wingtips in hard turns and near the speed of sound.
@@ -1774,9 +1837,9 @@ impl Mod {
             if now.gear || now.speed < 1.2 || !(pull > 2.4 || near_sound) {
                 continue;
             }
-            let stand = |p: &Panel| hitbox::Pose { at: p.at, yaw: p.yaw, pitch: p.pitch, roll: p.roll };
-            for tip in [[5.7, 1.62, -2.1], [-5.7, 1.62, -2.1]] {
-                let (a, b) = (stand(&last).world(tip), stand(&now).world(tip));
+            let [x, y, z] = now.craft.frame().look.tip;
+            for tip in [[x, y, z], [-x, y, z]] {
+                let (a, b) = (last.pose().world(tip), now.pose().world(tip));
                 for step in 0..4 {
                     let t = f64::from(step) / 4.0;
                     let at = std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t);
@@ -1807,7 +1870,6 @@ impl Mod {
             }
             c.trails = trails;
             for (last, now) in jets {
-                let stand = |p: &Panel| hitbox::Pose { at: p.at, yaw: p.yaw, pitch: p.pitch, roll: p.roll };
                 if now.flared != last.flared {
                     c.salvos.insert(now.entity, 0);
                 }
@@ -1819,7 +1881,7 @@ impl Mod {
                     }
                     // A pair a tick, out to both sides and down, each less far aside than the last.
                     for side in [1.0, -1.0] {
-                        let (pose, out) = (stand(now), 1.15 - f64::from(n) * 0.13);
+                        let (pose, out) = (now.pose(), 1.15 - f64::from(n) * 0.13);
                         let (from, to) = (pose.world([side, 1.0, -3.0]), pose.world([side * (1.0 + out), 0.8, -3.0]));
                         let go = std::array::from_fn(|k| to[k] - from[k] + (now.at[k] - last.at[k]) * 0.985);
                         if c.flares.len() < 80 {
@@ -1831,7 +1893,8 @@ impl Mod {
                     let tint = ui::SMOKES[usize::from(now.smoke).min(ui::SMOKES.len() - 1)].1;
                     let rgb = [16, 8, 0].map(|s| (tint >> s & 255) as f32 / 255.0);
                     let dust = ParticleOptions::dust(puffs.dust, rgb, 4.0);
-                    let (a, b) = (stand(last).world([0.0, 1.7, -5.8]), stand(now).world([0.0, 1.7, -5.8]));
+                    let tail = [0.0, 1.7, now.craft.frame().look.nozzles[0][2] - 0.52];
+                    let (a, b) = (last.pose().world(tail), now.pose().world(tail));
                     let long = (0..3).map(|k| (b[k] - a[k]).powi(2)).sum::<f64>().sqrt();
                     let n = ((long / 0.7).ceil() as u32).clamp(1, 24);
                     for i in 0..n {
@@ -1964,7 +2027,8 @@ impl Mod {
             } else {
                 voice::Heard { shift: 1.0, ..Default::default() }
             };
-            let want: Vec<[f32; 2]> = if own { voice::own(heard).to_vec() } else { voice::far(heard).to_vec() };
+            let deep = now.craft.frame().deep;
+            let want: Vec<[f32; 2]> = if own { voice::own(heard, deep).to_vec() } else { voice::far(heard, deep).to_vec() };
             let names: &[&str] = if own { &voice::OWN } else { &voice::FAR };
             let mut any = here;
             for (((level, sound), want), name) in v.loops.iter_mut().zip(want).zip(names) {
@@ -1996,20 +2060,20 @@ impl Mod {
 
     /// What the scope shows: whoever this client knows of.
     fn listen(&self, host: &dyn ClientHost) {
-        let jet = {
+        let (jet, scope) = {
             let c = lock(&self.client);
             if c.riding.is_none() || c.ticks % 4 != 0 {
                 return;
             }
-            c.riding
+            (c.riding, reach(c.flies()))
         };
         let Some(me) = host.local_player().map(|p| p.entity()) else { return };
         let (Some(level), Some(at)) = (me.level(host), me.position(host)) else { return };
         let mut found = Vec::new();
-        let _ = level.visit_entities_in(host, at.map(|v| v - SCOPE), at.map(|v| v + SCOPE), &mut |e| {
+        let _ = level.visit_entities_in(host, at.map(|v| v - scope), at.map(|v| v + scope), &mut |e| {
             if e != me && Some(e.id()) != jet && let Some(p) = e.position(host) {
                 let what = match e.kind(host).and_then(|k| k.id(host)).as_deref() {
-                    Some(JET) => Some(ui::Contact::Jet),
+                    Some(k) if Craft::of(k).is_some() => Some(ui::Contact::Jet),
                     Some(MISSILE) => Some(ui::Contact::Missile),
                     Some("minecraft:player") => Some(ui::Contact::Person),
                     _ => hostile(host, e).then_some(ui::Contact::Hostile),
@@ -2056,7 +2120,9 @@ impl Mod {
         let [w, h] = draw.size();
         let (mut out, mut words) = (Vec::new(), Vec::<ui::Word>::new());
         let time = c.ticks as f32;
-        let mode = rules::tuning(c.mode);
+        let mode = rules::tuning(now.craft, c.mode);
+        let scope = reach(now.craft);
+        let frame = now.craft.frame();
 
         // The view and the layout are of the whole screen, and this is drawn within its margins.
         let scale = host.gui_scale().unwrap_or(1).max(1) as f32;
@@ -2097,11 +2163,16 @@ impl Mod {
             .contacts
             .iter()
             .map(|(p, what)| {
-                let (x, z) = ((p[0] - now.at[0]) / SCOPE, (p[2] - now.at[2]) / SCOPE);
+                let (x, z) = ((p[0] - now.at[0]) / scope, (p[2] - now.at[2]) / scope);
                 ([(-x * k - z * s) as f32, (-x * s + z * k) as f32], *what)
             })
             .collect();
         ui::scope(&mut out, [36.0, 36.0], 28.0, time / 60.0, &spots);
+        if let Some(all) = frame.load.laser {
+            let left = ((1.0 - now.charge) * all as f32 / 20.0).ceil();
+            let (text, color) = if left <= 0.0 { ("LASER READY".to_owned(), 0xFF66FF88) } else { (format!("LASER {left:.0} S"), 0xFF9FB6A8) };
+            words.push(ui::Word::new(text, [36.0, 68.0], 0.6, color, 0.5));
+        }
 
         // A PC's keys, where the hotbar was.
         let mut foot = h;
@@ -2220,14 +2291,17 @@ impl Mod {
         let stall = told("STALL - HOLD {}", "STALL - THROTTLE UP", Does::Faster);
         let burner = told("PRESS {} AGAIN: AFTERBURNER", "STICK UP: AFTERBURNER", Does::Faster);
         let eject = told("HOLD {} TO EJECT", "", Does::Eject);
+        let loose = c.own.is_some_and(|o| o.pilot.flight.loose > 0.6 && o.pilot.flight.astray() > 25.0);
         let start = told("HOLD {} TO TAKE OFF    MOUSE: STEER", "HOLD THE STICK UP TO TAKE OFF    DRAG TO STEER", Does::Faster);
         let (text, size, color) = match () {
             () if now.pull_up => (if blinks { "PULL UP" } else { "" }, 1.8, 0xFFFF3030),
             () if now.hunted => (if blinks { flares.as_str() } else { "" }, 1.5, 0xFFFF3030),
             () if c.leaving > 0 => (eject.as_str(), 1.3, 0xFFFF5050),
+            () if loose => ("", 1.0, 0),
             () if !now.gear && now.stalling => (stall.as_str(), 1.3, 0xFFFF5050),
             () if c.changed.1 > 0 => (c.changed.0, 1.2, 0xFFFFE060),
             () if c.announce > 0 => (mode.name, 1.5, 0xFFFFE060),
+            () if now.chutes => ("BRAKE PARACHUTES", 1.1, 0xFF66FF88),
             () if now.gear && now.speed < 0.05 => (start.as_str(), 1.0, 0xFFE9FFF0),
             () if now.gear && f64::from(now.speed) >= mode.takeoff => ("PULL UP TO TAKE OFF", 1.2, 0xFFFFE060),
             () if now.guided => (if mode.radar { "TERRAIN RADAR" } else { "AUTO PULL-UP" }, 1.0, 0xFF66FF88),
@@ -2241,7 +2315,16 @@ impl Mod {
         }
         // Aboard: which jet, and what a phone without the buttons for it does instead.
         if (6..70).contains(&c.aboard) {
-            words.push(ui::Word::new(AIRCRAFT, [w / 2.0, h * 0.25], 2.0, 0xFF66FF88, 0.5));
+            words.push(ui::Word::new(frame.name, [w / 2.0, h * 0.25], 2.0, 0xFF66FF88, 0.5));
+        }
+        // Above the jet as it rears up, and not across it.
+        if loose {
+            words.push(ui::Word::new("COBRA", [w / 2.0, h * 0.25], 1.6, 0xFFFFE060, 0.5));
+        }
+        // And the trick it knows.
+        if c.aboard < 160 && mode.loose.is_some() {
+            let trick = told("COBRA: HOLD {} AND PULL UP HARD", "COBRA: STICK DOWN AND DRAG UP HARD", Does::Slower);
+            words.push(ui::Word::new(trick, [w / 2.0, h * 0.25 + 36.0], 1.0, 0xFFFFE060, 0.5));
         }
         if c.hidden && c.aboard < 160 && c.layout.as_ref().is_some_and(ui::Layout::gestures) {
             words.push(ui::Word::new("TAP THE SKY: FLARES   HOLD: MISSILE", [w / 2.0, h * 0.25 + 24.0], 1.0, 0xFFE9FFF0, 0.5));
@@ -2257,8 +2340,10 @@ impl Mod {
     }
 }
 
-/// How far the scope reaches.
-const SCOPE: f64 = 160.0;
+/// How far the scope of a jet reaches.
+fn reach(craft: Craft) -> f64 {
+    craft.frame().load.sees * 0.8
+}
 
 /// Whether the seeker and the scope take it for an enemy.
 fn hostile(host: &dyn Host, e: EntityRef) -> bool {
@@ -2289,9 +2374,11 @@ fn board(host: &mut dyn ServerHost, jet: EntityRef, player: EntityRef) -> Intera
 
 /// An empty jet back into its item.
 fn pack(host: &mut dyn ServerHost, jet: EntityRef, player: PlayerRef) {
+    let kind = craft(host, jet);
     if jet.discard(host)
         && player.is_creative(host) != Some(true)
-        && let Ok(id) = Identifier::parse(ITEM)
+        && let Some(craft) = kind
+        && let Ok(id) = Identifier::parse(craft.frame().id)
         && let Some(item) = host.item_key(&id)
         && let Some(stack) = ItemStack::new(item, 1)
     {
@@ -2300,13 +2387,19 @@ fn pack(host: &mut dyn ServerHost, jet: EntityRef, player: PlayerRef) {
 }
 
 /// Where the pilot sits in a jet that is `at` and points so.
-fn seat(at: [f64; 3], yaw: f32, pitch: f32) -> [f64; 3] {
+fn seat(craft: Craft, at: [f64; 3], yaw: f32, pitch: f32) -> [f64; 3] {
     let ahead = rules::forward(yaw, pitch);
-    std::array::from_fn(|i| at[i] + ahead[i] * SEAT[1] + if i == 1 { SEAT[0] } else { 0.0 })
+    let [up, along] = craft.frame().seat;
+    std::array::from_fn(|i| at[i] + ahead[i] * along + if i == 1 { up } else { 0.0 })
+}
+
+/// Which kind of jet it is, if it is one.
+fn craft(host: &dyn Host, entity: EntityRef) -> Option<Craft> {
+    entity.kind(host).and_then(|k| k.id(host)).and_then(|k| Craft::of(&k))
 }
 
 fn is_jet(host: &dyn Host, entity: EntityRef) -> bool {
-    entity.kind(host).and_then(|k| k.id(host)).is_some_and(|k| &*k == JET)
+    craft(host, entity).is_some()
 }
 
 fn pilot_of(host: &dyn Host, jet: EntityRef) -> Option<EntityRef> {
@@ -2321,12 +2414,14 @@ fn pilot_of(host: &dyn Host, jet: EntityRef) -> Option<EntityRef> {
 #[mod_api::sunrise_mod]
 impl Hooks for Mod {
     fn items(&self, _: &RegistrationContext, event: &mut ItemsEvent<'_>) {
-        let mut jet = Item::new(ITEM, "minecraft:stick");
-        jet.max_stack_size = Some(1);
-        event.register(jet).expect("the jet's item");
+        for craft in Craft::ALL {
+            let mut jet = Item::new(craft.frame().id, "minecraft:stick");
+            jet.max_stack_size = Some(1);
+            event.register(jet).expect("the jet's item");
+        }
     }
 
-    /// The jet is with the tools in the creative inventory.
+    /// The jets are with the tools in the creative inventory.
     fn build_creative_mode_tab_contents(&self, host: HostSide<'_>, event: &mut BuildCreativeModeTabContentsEvent<'_>) {
         if event.tab != "minecraft:tools_and_utilities" {
             return;
@@ -2335,12 +2430,14 @@ impl Hooks for Mod {
             HostSide::Server(h) => &**h,
             HostSide::Client(h) => &**h,
         };
-        if let Some(item) = Identifier::parse(ITEM).ok().and_then(|id| host.item_key(&id)) {
-            let _ = event.output.insert(
-                CreativeTabPlacement::Last,
-                ItemStack::of(item),
-                CreativeTabVisibility::Both,
-            );
+        for craft in Craft::ALL {
+            if let Some(item) = Identifier::parse(craft.frame().id).ok().and_then(|id| host.item_key(&id)) {
+                let _ = event.output.insert(
+                    CreativeTabPlacement::Last,
+                    ItemStack::of(item),
+                    CreativeTabVisibility::Both,
+                );
+            }
         }
     }
 
@@ -2354,23 +2451,26 @@ impl Hooks for Mod {
                 r.register_key_mapping(KeyRegistration::new(id, key).label(&label).context(KeyConflictContext::InGame));
             }
         }
-        r.declare_general_entity(
-            "fighter",
-            GeneralEntityCategory::Misc,
-            2.6,
-            2.4,
-            Some([0.0, SEAT[0], SEAT[1]]),
-            GeneralSavePolicy::Save,
-            true,
-            true,
-            true,
-            None,
-            16,
-            1,
-            1,
-            &[],
-        )
-        .expect("the jet's entity type");
+        for craft in Craft::ALL {
+            let [up, along] = craft.frame().seat;
+            r.declare_general_entity(
+                craft.frame().key,
+                GeneralEntityCategory::Misc,
+                2.6,
+                2.4,
+                Some([0.0, up, along]),
+                GeneralSavePolicy::Save,
+                true,
+                true,
+                true,
+                None,
+                16,
+                1,
+                1,
+                &[],
+            )
+            .expect("the jet's entity type");
+        }
         r.declare_general_entity(
             "fireball",
             GeneralEntityCategory::Misc,
@@ -2410,24 +2510,25 @@ impl Hooks for Mod {
         r.entity_part(MISSILE, MissilePart { server: self.server.clone(), blast: self.blast.clone(), cue: self.cue.clone() });
         let tracer = r.particle_key("minecraft:crit");
         let hit = r.particle_key("minecraft:poof");
-        r.entity_part(
-            JET,
-            JetPart {
-                server: self.server.clone(),
-                client: self.client.clone(),
-                panel: self.panel.clone(),
-                blast: self.blast.clone(),
-                cue: self.cue.clone(),
-                chute: self.chute.clone(),
-                ahead: self.ahead.clone(),
-                afar: self.afar.clone(),
-                tracer,
-                hit,
-                radar: OnceLock::new(),
-                survey: OnceLock::new(),
-                blocks: OnceLock::new(),
-            },
-        );
+        let part = JetPart {
+            craft: Craft::default(),
+            server: self.server.clone(),
+            client: self.client.clone(),
+            panel: self.panel.clone(),
+            blast: self.blast.clone(),
+            cue: self.cue.clone(),
+            chute: self.chute.clone(),
+            ahead: self.ahead.clone(),
+            afar: self.afar.clone(),
+            tracer,
+            hit,
+            radar: Arc::default(),
+            survey: Arc::default(),
+            blocks: Arc::default(),
+        };
+        for craft in Craft::ALL {
+            r.entity_part(craft.frame().id, JetPart { craft, ..part.clone() });
+        }
 
         let _ = self.puffs.set(Puffs {
             blast: r.particle_key("minecraft:explosion_emitter"),
@@ -2548,13 +2649,9 @@ impl Hooks for Mod {
         _: &RegistrationContext,
         event: &mut RegisterEntityRenderersEvent<'_>,
     ) {
-        event.renderers.register(
-            JET.into(),
-            Arc::new(JetRenderer {
-                quads: model::jet(),
-                client: self.client.clone(),
-            }),
-        );
+        for craft in Craft::ALL {
+            event.renderers.register(craft.frame().id.into(), Arc::new(JetRenderer { craft, client: self.client.clone() }));
+        }
         event.renderers.register(FIREBALL.into(), Arc::new(FireballRenderer));
         event.renderers.register(MISSILE.into(), Arc::new(MissileRenderer(self.client.clone())));
     }
@@ -2569,14 +2666,14 @@ impl Hooks for Mod {
             HostSide::Server(h) => &**h,
             HostSide::Client(h) => &**h,
         };
-        if click.hit.face != [0, 1, 0] || !is_jet_item(known, stack) {
+        let Some(craft) = craft_in(known, stack).filter(|_| click.hit.face == [0, 1, 0]) else {
             return Flow::Continue;
-        }
+        };
         *event.cancellation_result = match host {
             HostSide::Server(host) => {
                 let parked = host
                     .player(click.player)
-                    .and_then(|p| park(host, p, click.pos, click.hand, stack));
+                    .and_then(|p| park(host, p, craft, click.pos, click.hand, stack));
                 if parked.is_some() {
                     InteractionResult::SuccessServer
                 } else {
@@ -2611,7 +2708,7 @@ impl Hooks for Mod {
         host: HostSide,
         event: &mut EntityInteractEvent<'_>,
     ) -> Option<InteractionResult> {
-        if event.kind != JET || event.hand != Hand::Main {
+        if Craft::of(event.kind).is_none() || event.hand != Hand::Main {
             return None;
         }
         let HostSide::Server(host) = host else {
@@ -2991,7 +3088,7 @@ impl Hooks for Mod {
             return;
         }
         if let Some(p) = hidden {
-            let seat = seat(p.at, p.yaw, p.pitch);
+            let seat = seat(p.craft, p.at, p.yaw, p.pitch);
             let _ = player.set_pos(host, [seat[0], seat[1] - FEET, seat[2]]);
             let _ = player.set_delta_movement(host, [0.0; 3]);
         }
@@ -3139,7 +3236,7 @@ impl Hooks for Mod {
                         std::array::from_fn(|i| at[i] - feet[i])
                     }
                     _ => {
-                        let up = seat([0.0; 3], yaw, pitch);
+                        let up = seat(now.craft, [0.0; 3], yaw, pitch);
                         [-up[0], FEET - up[1], -up[2]]
                     }
                 };
@@ -3149,9 +3246,7 @@ impl Hooks for Mod {
                     draw.push();
                     draw.rotate_about([0.0, 1.0, 0.0], event.player.body_yaw, [0.0; 3]);
                     draw.translate(by.map(|v| v as f32));
-                    let wheels = c.wheels.get(&jet).copied().unwrap_or([0.0, 1.0]);
-                    let swung = c.swung(jet, event.player.partial);
-                    draw_jet(draw, self.quads.get_or_init(model::jet), now, wheels, swung, turn, event.player.age);
+                    draw_jet(draw, now, c.stance(jet, event.player.partial), turn, event.player.age);
                     draw.pop();
                 }
                 for (d, feet) in c.darts.iter().filter_map(|d| Some((d, feet?))) {
@@ -3216,7 +3311,7 @@ impl Hooks for Mod {
         for (q, color) in out {
             event.draw.quad(q, color);
         }
-        let title = AIRCRAFT;
+        let title = lock(&self.client).flies().frame().name;
         let x = (size[0] - event.draw.text_width(title)) / 2.0;
         event.draw.text(title, [x, menu.frame[1] + 7.0], 0xFF66FF88, true);
         for (head, at) in menu.heads {
@@ -3283,15 +3378,16 @@ fn flight_menu(size: [f32; 2]) -> ui::Menu {
     ui::menu(size, &views, &modes)
 }
 
-/// Whether the jet's item is what `stack` holds.
-fn is_jet_item(host: &dyn Host, stack: &ItemStack) -> bool {
-    stack.item().id(host).is_some_and(|id| &*id == ITEM)
+/// The kind of jet that `stack` holds the item of.
+fn craft_in(host: &dyn Host, stack: &ItemStack) -> Option<Craft> {
+    stack.item().id(host).and_then(|id| Craft::of(&id))
 }
 
 /// Parks a jet on top of block `pos`, facing where the player looks, and takes the item used.
 fn park(
     host: &mut dyn ServerHost,
     player: PlayerRef,
+    craft: Craft,
     pos: [i32; 3],
     hand: Hand,
     stack: &ItemStack,
@@ -3304,7 +3400,7 @@ fn park(
     let mut spawn = EntitySpawn::new(SpawnBody::General);
     spawn.rotation = Some([body.rotation(host)?[0], 0.0]);
     let [x, y, z] = pos.map(f64::from);
-    let jet = level.spawn_entity(host, JET, [x + 0.5, y + 1.0, z + 0.5], &spawn)?;
+    let jet = level.spawn_entity(host, craft.frame().id, [x + 0.5, y + 1.0, z + 0.5], &spawn)?;
     if player.is_creative(host) != Some(true)
         && let Some(living) = host.living(body)
     {
@@ -3319,7 +3415,10 @@ fn park(
     Some(jet)
 }
 
+/// What the server does with each jet: one of these for every kind, and what they share for all.
+#[derive(Clone)]
 struct JetPart {
+    craft: Craft,
     server: Arc<Mutex<ServerState>>,
     client: Arc<Mutex<ClientState>>,
     panel: Arc<OnceLock<ToClient<Panel>>>,
@@ -3331,10 +3430,10 @@ struct JetPart {
     tracer: ParticleKey,
     hit: ParticleKey,
     /// Started by the first jet that flies fast enough to need it.
-    radar: OnceLock<Option<radar::Radar<LevelRef>>>,
+    radar: Arc<OnceLock<Option<radar::Radar<LevelRef>>>>,
     /// Started by the first jet that is boarded.
-    survey: OnceLock<Option<land::Survey<LevelRef>>>,
-    blocks: OnceLock<Arc<land::Blocks>>,
+    survey: Arc<OnceLock<Option<land::Survey<LevelRef>>>>,
+    blocks: Arc<OnceLock<Arc<land::Blocks>>>,
 }
 
 impl JetPart {
@@ -3361,7 +3460,8 @@ impl JetPart {
 
     fn gun(&self, host: &mut dyn ServerHost, jet: EntityRef, pilot: EntityRef, from: [f64; 3], aim: [f64; 3]) {
         let Some(level) = jet.level(host) else { return };
-        let far: [f64; 3] = std::array::from_fn(|i| from[i] + aim[i] * GUN_RANGE);
+        let gun = &self.craft.frame().gun;
+        let far: [f64; 3] = std::array::from_fn(|i| from[i] + aim[i] * gun.range);
         let end = match level.clip(host, from, far, ClipBlock::Collider, ClipFluid::None, CollisionContext::Entity(jet)) {
             Ok(ClipOutcome::Hit(hit)) => hit.location,
             _ => far,
@@ -3379,7 +3479,7 @@ impl JetPart {
             // The gun's own damage type, for its death message, or vanilla's nearest.
             let was = gone(host, hit.entity);
             for kind in ["mobile_fighters:cannon", "minecraft:mob_projectile"] {
-                if hit.entity.hurt(host, kind, GUN_DAMAGE, Some(jet), Some(pilot)) == Some(true) {
+                if hit.entity.hurt(host, kind, gun.harm, Some(jet), Some(pilot)) == Some(true) {
                     break;
                 }
             }
@@ -3404,6 +3504,7 @@ impl JetPart {
     /// pilot is shown of it. The jet is so far `above` the land.
     #[allow(clippy::too_many_arguments)]
     fn fight(&self, host: &mut dyn ServerHost, jet: EntityRef, pilot: Option<EntityRef>, stick: Stick, pose: hitbox::Pose, go: [f64; 3], rest: bool, above: f64) -> (f32, [f64; 3]) {
+        let load = &self.craft.frame().load;
         let aim = rules::forward(pose.yaw, pose.pitch);
         let from = pose.world([0.0, 1.5, 7.0]);
         let Some(level) = jet.level(host) else { return (0.0, [0.0; 3]) };
@@ -3424,8 +3525,8 @@ impl JetPart {
             let mut best: Option<(f64, EntityRef)> = None;
             let mut seen = Vec::new();
             if age % 3 == 0 {
-                let c: [f64; 3] = std::array::from_fn(|i| from[i] + aim[i] * arms::SEES / 2.0);
-                let r = arms::SEES * 0.62;
+                let c: [f64; 3] = std::array::from_fn(|i| from[i] + aim[i] * load.sees / 2.0);
+                let r = load.sees * load.wide();
                 let _ = level.visit_entities_in(host, c.map(|v| v - r), c.map(|v| v + r), &mut |e| {
                     seen.push(e);
                     if seen.len() < 512 { ControlFlow::Continue(()) } else { ControlFlow::Break(()) }
@@ -3438,7 +3539,7 @@ impl JetPart {
                     continue;
                 }
                 let Some(at) = middle(host, e) else { continue };
-                if let Some(worth) = arms::worth(from, aim, at, Some(e) == now)
+                if let Some(worth) = arms::worth(load, from, aim, at, Some(e) == now)
                     && best.is_none_or(|b| worth > b.0)
                 {
                     best = Some((worth, e));
@@ -3453,7 +3554,8 @@ impl JetPart {
             });
             target = best.map(|e| (e, if Some(e) == now { target.map_or(0, |t| t.1) + 1 } else { 0 }));
         }
-        let locked = target.filter(|t| t.1 >= arms::LOCKS);
+        let locks = load.locks(target.and_then(|t| craft(host, t.0)));
+        let locked = target.filter(|t| t.1 >= locks);
         let (launched, flared, count) = {
             let mut s = lock(&self.server);
             let Some(j) = s.jets.get_mut(&jet) else { return (0.0, [0.0; 3]) };
@@ -3468,7 +3570,7 @@ impl JetPart {
                 j.drawing = j.age + arms::DRAWS;
             }
             // What cannot go is struck off, but for a missile that only waits for the last.
-            let waits = armed && j.rack.missiles > 0 && due.is_some_and(|d| d[0] <= arms::MISSILES);
+            let waits = armed && j.rack.missiles > 0 && due.is_some_and(|d| d[0] <= load.missiles);
             j.launched = match due {
                 Some([n, _]) if n > 0 && !launched && !waits => j.launched.wrapping_add(n),
                 _ => j.launched.wrapping_add(u8::from(launched)),
@@ -3491,9 +3593,9 @@ impl JetPart {
             play("mobile_fighters:cannon_empty", 1.0, 1.0);
         }
         if let Some((_, ticks)) = target {
-            if ticks == arms::LOCKS {
+            if ticks == locks {
                 play("mobile_fighters:weapon_select", 1.2, 1.6);
-            } else if ticks < arms::LOCKS && ticks % 5 == 0 {
+            } else if ticks < locks && ticks % 5 == 0 {
                 play("mobile_fighters:weapon_select", 0.5, 1.2);
             }
         }
@@ -3511,14 +3613,14 @@ impl JetPart {
             if let Some(shot) = level.spawn_entity(host, MISSILE, at, &spawn) {
                 let target = locked.map(|t| t.0);
                 let mut s = lock(&self.server);
-                s.shots.insert(shot, Shot { target, lure: None, go, kick, age: 0, jet, pilot });
+                s.shots.insert(shot, Shot { target, lure: None, go, kick, age: 0, craft: self.craft, jet, pilot });
                 if let Some(j) = s.jets.get_mut(&jet) {
                     j.shot = shot.id();
                 }
             }
         }
         match target.and_then(|t| Some((middle(host, t.0)?, t.1))) {
-            Some((at, ticks)) => ((ticks as f32 / arms::LOCKS as f32).clamp(0.02, 1.0), at),
+            Some((at, ticks)) => ((ticks as f32 / locks as f32).clamp(0.02, 1.0), at),
             None => (0.0, [0.0; 3]),
         }
     }
@@ -3613,7 +3715,7 @@ impl JetPart {
     /// while the tail hangs low in a take-off.
     fn clipped(host: &dyn ServerHost, jet: EntityRef, was: hitbox::Pose, is: hitbox::Pose) -> bool {
         let Some(level) = jet.level(host) else { return false };
-        hitbox::PROBES.iter().any(|p| {
+        is.craft.frame().probes.iter().any(|p| {
             let (from, to) = (was.world(*p), is.world(*p));
             let Ok(ClipOutcome::Hit(hit)) =
                 level.clip(host, from, to, ClipBlock::Collider, ClipFluid::None, CollisionContext::Entity(jet))
@@ -3631,7 +3733,9 @@ impl JetPart {
     fn struck(host: &dyn ServerHost, jet: EntityRef, pose: hitbox::Pose, go: [f64; 3]) -> Option<(f64, BlockFace)> {
         let level = jet.level(host)?;
         let long = go.iter().map(|v| v * v).sum::<f64>().sqrt().max(1.0e-6);
-        [[0.0, 1.8, 8.0], [0.0, 1.0, 0.0], [5.0, 1.65, -1.0], [-5.0, 1.65, -1.0]]
+        pose.craft
+            .frame()
+            .feels
             .into_iter()
             .filter_map(|p| {
                 let mut from = pose.world(p);
@@ -3752,16 +3856,17 @@ impl JetPart {
         if !near {
             return;
         }
-        let from = pose.world([0.0, 1.75, 5.2]);
+        let along = pose.craft.frame().seat[1];
+        let from = pose.world([0.0, 1.75, along]);
         let context = CollisionContext::Entity(jet);
         // The left, the right, or else on top.
         let side = [2.3, -2.3].into_iter().find_map(|x| {
-            let to = pose.world([x, 1.0, 5.2]);
+            let to = pose.world([x, 1.0, along]);
             let clear = |a, b| matches!(
                 level.clip(host, a, b, ClipBlock::Collider, ClipFluid::None, context),
                 Ok(outcome) if !matches!(outcome, ClipOutcome::Hit(_))
             );
-            let far = pose.world([x * 1.2, 1.0, 5.2]);
+            let far = pose.world([x * 1.2, 1.0, along]);
             (clear(from, far) && clear(to, [to[0], to[1] + 1.0, to[2]])).then_some([to[0], pose.at[1] + 0.05, to[2]])
         });
         let _ = pilot.teleport_to(host, side.unwrap_or(pose.world([0.0, 2.8, 4.0])), None);
@@ -3783,7 +3888,7 @@ impl JetPart {
         let _ = match (was, want) {
             (Some(Some(_)), Some(_)) => jet.set_collider_pose(host, stand),
             (_, Some(_)) => {
-                let boxes = hitbox::BOXES.iter().map(|[mid, half]| {
+                let boxes = pose.craft.frame().boxes.iter().map(|[mid, half]| {
                     ColliderBox {
                         min: std::array::from_fn(|i| mid[i] - half[i]),
                         max: std::array::from_fn(|i| mid[i] + half[i]),
@@ -3889,7 +3994,7 @@ impl JetPart {
         let high = at[1] >= rules::CEILING;
         // Faster than the world loads, the radar flies the height if it is on: over the land,
         // loaded or still to come, and back down to the pilot's height behind it.
-        let radar = rules::tuning(flight.mode).radar;
+        let radar = rules::tuning(flight.craft, flight.mode).radar;
         let fast = flight.speed > rules::LOW_SPEED;
         let mut want = want;
         let mut guided = false;
@@ -3957,7 +4062,7 @@ impl JetPart {
 
         // Too fast for the game's own collisions, it still hits what it flies into.
         if fast && !radar {
-            let going = hitbox::Pose { at, yaw: flight.yaw, pitch: nose, roll: flight.roll };
+            let going = hitbox::Pose { craft: self.craft, at, yaw: flight.yaw, pitch: nose, roll: flight.roll };
             match Self::struck(host, jet, going, want) {
                 Some((_, BlockFace::Up)) if want[1] > -1.0 => want[1] = want[1].max(0.3),
                 Some((part, _)) => {
@@ -4170,13 +4275,13 @@ impl EntityPart for JetPart {
                     (*age <= STALE).then_some((now, *age))
                 });
             let state = s.jets.entry(jet).or_insert_with(|| {
-                let mut flight = Flight { yaw, pitch, ..Flight::default() };
+                let mut flight = Flight { craft: self.craft, yaw, pitch, ..Flight::default() };
                 if pilot.is_some() && surface.is_none_or(|h| at[1] - h > EJECT_HEIGHT) {
                     // Its pilot closed the game up here, and is back: it flies on.
                     let mode = rules::DEFAULT_MODE;
-                    flight = Flight { mode, speed: rules::tuning(mode).dry, throttle: 1.0, pitch: pitch.min(0.0), ..flight };
+                    flight = Flight { mode, speed: rules::tuning(self.craft, mode).dry, throttle: 1.0, pitch: pitch.min(0.0), ..flight };
                 }
-                Jet { flight, ..Jet::default() }
+                Jet::new(flight)
             });
             state.age = state.age.wrapping_add(1);
             state.level = level;
@@ -4186,7 +4291,7 @@ impl EntityPart for JetPart {
             }
             let before = std::mem::replace(&mut state.pilot, pilot).filter(|p| Some(*p) != pilot);
             let open = sky || state.flight.speed > rules::LOW_SPEED;
-            let was_pose = hitbox::Pose { at, yaw, pitch, roll: state.flight.roll };
+            let was_pose = hitbox::Pose { craft: self.craft, at, yaw, pitch, roll: state.flight.roll };
             let was = state.grounded;
             let led = state.led(stick, at);
             let stick = stick.map(|k| k.0);
@@ -4246,7 +4351,7 @@ impl EntityPart for JetPart {
         }
         // The rest of the shape: the box the game moves is only its middle. A wing that catches on
         // something is torn free, at a price.
-        let is_pose = hitbox::Pose { at: now, yaw: flight.yaw, pitch: nose, roll: flight.roll };
+        let is_pose = hitbox::Pose { craft: self.craft, at: now, yaw: flight.yaw, pitch: nose, roll: flight.roll };
         let caught = went.scraped
             || led.is_none() && !went.free && flight.speed > rules::CRASH_SPEED && Self::clipped(host, jet, was_pose, is_pose);
         if caught {
@@ -4281,8 +4386,8 @@ impl EntityPart for JetPart {
         }
 
         let burner = flight.burner;
-        let gear = grounded || flight.speed < rules::tuning(flight.mode).takeoff;
-        let (lit, geared, boomed, damage) = {
+        let gear = grounded || flight.speed < rules::tuning(flight.craft, flight.mode).takeoff;
+        let (lit, geared, boomed, braked, damage) = {
             let mut s = lock(&self.server);
             let Some(j) = s.jets.get_mut(&jet) else { return };
             let lit = burner && !std::mem::replace(&mut j.lit, burner);
@@ -4290,7 +4395,8 @@ impl EntityPart for JetPart {
             // Once each time, not back and forth about the line.
             let boomed = flight.speed >= SOUND && !j.boomed;
             j.boomed = flight.speed >= SOUND || j.boomed && flight.speed > SOUND - 2.0;
-            (lit, geared, boomed, j.damage)
+            let braked = flight.chutes && !std::mem::replace(&mut j.braked, flight.chutes);
+            (lit, geared, boomed, braked, j.damage)
         };
         let flying = !grounded && !guided && !gear && pilot.is_some();
         // A pilot's client that flies its jet sees for itself.
@@ -4315,6 +4421,9 @@ impl EntityPart for JetPart {
             if boomed {
                 play("mobile_fighters:sonic_boom", 10.0);
             }
+            if braked {
+                play("mobile_fighters:parachute_open", 3.0);
+            }
             if pull_up && age % 10 == 0 {
                 play("mobile_fighters:missile_warning", 0.6);
             }
@@ -4329,9 +4438,10 @@ impl EntityPart for JetPart {
         {
             firing = true;
             let aim = rules::forward(flight.yaw, flight.pitch);
-            let from: [f64; 3] =
-                std::array::from_fn(|i| now[i] + aim[i] * 9.5 + if i == 1 { 1.75 } else { 0.0 });
-            if age % 2 == 0 {
+            let gun = &self.craft.frame().gun;
+            let [ahead, up] = gun.muzzle;
+            let from: [f64; 3] = std::array::from_fn(|i| now[i] + aim[i] * ahead + if i == 1 { up } else { 0.0 });
+            if age % gun.every == 0 {
                 self.gun(host, jet, pilot, from, aim);
             }
         }
@@ -4339,10 +4449,10 @@ impl EntityPart for JetPart {
         let rest = grounded && flight.speed < 0.3;
         let above = surface.map_or(f64::INFINITY, |h| now[1] - h);
         let (seeker, target) = self.fight(host, jet, pilot, stick.unwrap_or_default(), is_pose, got, rest, above);
-        let (rack, [launched, flared], shot, mark, hunted, moved) = {
+        let (rack, [launched, flared], shot, mark, hunted, moved, lasers, beam) = {
             let s = lock(&self.server);
             let Some(j) = s.jets.get(&jet) else { return };
-            (j.rack, [j.launched, j.flared], j.shot, j.target.map_or(0, |t| t.0.id()), j.age < j.hunted, j.moved)
+            (j.rack, [j.launched, j.flared], j.shot, j.target.map_or(0, |t| t.0.id()), j.age < j.hunted, j.moved, j.lasers, j.beam)
         };
         if hunted && age % 8 == 0 && let Some(level) = level {
             self.sound(host, level, pilot, "mobile_fighters:missile_warning", now, 1.0, 1.3);
@@ -4369,6 +4479,7 @@ impl EntityPart for JetPart {
         if moving || pilot.is_some() || age % 40 == 0 {
             let panel = Panel {
                 entity: jet.id(),
+                craft: self.craft,
                 throttle: flight.throttle as f32,
                 speed: flight.speed as f32,
                 roll: flight.roll,
@@ -4397,6 +4508,10 @@ impl EntityPart for JetPart {
                 grounded,
                 lean,
                 firing,
+                chutes: flight.chutes,
+                charge: rack.charged().unwrap_or(0.0),
+                lasers,
+                beam,
                 moved,
                 heard: stick.map_or(0, |k| k.n),
             };
@@ -4419,13 +4534,13 @@ impl EntityPart for JetPart {
         let at = event.vehicle.position(host)?;
         let [yaw, pitch] = event.vehicle.rotation(host)?;
         if lock(&self.server).jets.contains_key(&event.vehicle) {
-            return Some(seat(at, yaw, pitch));
+            return Some(seat(self.craft, at, yaw, pitch));
         }
         let c = lock(&self.client);
         let id = event.vehicle.id();
         let at = c.own.filter(|_| c.riding == Some(id)).map_or(at, |o| c.soon(&o));
         let [yaw, pitch] = c.attitude(id, 1.0).map_or([yaw, pitch], |t| { let a = t.angles(yaw); [a[0], a[1]] });
-        Some(seat(at, yaw, pitch))
+        Some(seat(self.craft, at, yaw, pitch))
     }
 
     /// A player's own hit packs an empty jet back into its item; shots and blasts bounce off.
@@ -4451,16 +4566,31 @@ impl EntityPart for JetPart {
     }
 }
 
-/// Draws the jet about its own ground point, its tail and nozzles `swung` by a pull and a roll.
-fn draw_jet(
-    draw: &mut dyn BlockEntityDrawContext,
-    quads: &[model::Quad],
-    now: &Panel,
-    [spin, down]: [f32; 2],
-    swung: [f32; 2],
-    turn: Turn,
-    age: f32,
-) {
+/// How what moves on a jet stands.
+#[derive(Clone, Copy, Debug)]
+struct Stance {
+    /// How far its wheels have turned, and how far out they are.
+    wheels: [f32; 2],
+    /// By a pull, a roll and a turn of the nose.
+    swung: [f32; 3],
+    /// How far its brake parachutes are open.
+    brakes: f32,
+}
+
+impl ClientState {
+    fn stance(&self, jet: u32, partial: f32) -> Stance {
+        Stance {
+            wheels: self.wheels.get(&jet).copied().unwrap_or([0.0, 1.0]),
+            swung: self.swung(jet, partial),
+            brakes: self.brakes.get(&jet).copied().unwrap_or(0.0),
+        }
+    }
+}
+
+/// Draws the jet about its own ground point.
+fn draw_jet(draw: &mut dyn BlockEntityDrawContext, now: &Panel, stance: Stance, turn: Turn, age: f32) {
+    let texture = now.craft.frame().texture;
+    let [spin, down] = stance.wheels;
     // All of it about the jet's middle, so that it goes over the top without a jump.
     let [yaw, pitch, roll] = turn.angles(0.0);
     let middle = [0.0, hitbox::AXIS as f32, 0.0];
@@ -4469,18 +4599,22 @@ fn draw_jet(
     draw.rotate_about([0.0, 0.0, 1.0], roll, middle);
     let running = now.throttle >= 0.03;
     let mut part = model::Part::Body;
+    let mut limb = model::Limb::Still;
     let mut turned = false;
-    for q in quads {
-        if q.part != part {
-            part = q.part;
+    for q in now.craft.shape() {
+        if q.limb != limb {
+            limb = q.limb;
             if std::mem::take(&mut turned) {
                 draw.pop();
             }
-            if let Some((angle, about)) = model::swung(part, swung) {
+            if let Some(s) = now.craft.swung(limb, stance.swung) {
                 draw.push();
-                draw.rotate_about([1.0, 0.0, 0.0], angle, about);
+                draw.rotate_about(s.axis, s.angle, s.about);
                 turned = true;
             }
+        }
+        if q.part != part {
+            part = q.part;
             draw.unlit(running && matches!(part, model::Part::Glow | model::Part::Throat));
         }
         let tint = match part {
@@ -4492,23 +4626,29 @@ fn draw_jet(
             model::Part::Throat => 0x8A4A20,
             _ => q.tint,
         };
-        draw.quad(TEXTURE, q.corners, q.uv, tint);
+        draw.quad(texture, q.corners, q.uv, tint);
     }
     if turned {
         draw.pop();
     }
     draw.unlit(false);
     if down > 0.0 {
-        for q in model::gear(spin, down) {
-            draw.quad(TEXTURE, q.corners, q.uv, q.tint);
+        for q in now.craft.gear(spin, down) {
+            draw.quad(texture, q.corners, q.uv, q.tint);
+        }
+    }
+    if stance.brakes > 0.0 {
+        for q in su57::brakes(stance.brakes, age) {
+            draw.quad(texture, q.corners, q.uv, q.tint);
         }
     }
     if soft() {
         return;
     }
     draw.unlit(true);
-    for q in model::flames(now.throttle, now.burner, age) {
-        draw.quad(TEXTURE, q.corners, q.uv, q.tint);
+    let look = &now.craft.frame().look;
+    for q in model::flames(look, now.craft.thrust(stance.swung), now.throttle, now.burner, age) {
+        draw.quad(texture, q.corners, q.uv, q.tint);
     }
     draw.unlit(false);
 }
@@ -4615,7 +4755,12 @@ impl EntityPart for MissilePart {
             }
             if let Some(j) = lock(&self.server).jets.get_mut(&t) {
                 j.hunted = j.age + 4;
-                if j.age < j.drawing && let Some(p) = aim.take() {
+                let near = aim.is_some_and(|p| far(p, at) < arms::DAZZLES) && j.pilot.is_some();
+                let blinded = near && shot.age > 2 && j.rack.dazzle();
+                if blinded {
+                    (j.lasers, j.beam) = (j.lasers.wrapping_add(1), at);
+                }
+                if (blinded || j.age < j.drawing) && let Some(p) = aim.take() {
                     // After the flares instead, which fall behind.
                     let ahead = rules::forward(j.flight.yaw, 0.0);
                     shot.lure = Some([p[0] - ahead[0] * 18.0, p[1] - 28.0, p[2] - ahead[2] * 18.0]);
@@ -4627,7 +4772,7 @@ impl EntityPart for MissilePart {
         }
         shot.go = arms::thrust(shot.go, shot.age);
         if let Some(p) = aim.filter(|_| shot.age > 2).or(shot.lure) {
-            shot.go = arms::steer(shot.go, std::array::from_fn(|i| p[i] - at[i]), arms::TURNS);
+            shot.go = arms::steer(shot.go, std::array::from_fn(|i| p[i] - at[i]), shot.craft.frame().load.turns);
         }
         let mut to: [f64; 3] = std::array::from_fn(|i| at[i] + shot.go[i] + shot.kick[i]);
         shot.kick = arms::eases(shot.kick);
@@ -4653,7 +4798,7 @@ impl EntityPart for MissilePart {
                 return;
             }
         }
-        if wall || shot.age > arms::BURNS {
+        if wall || shot.age > shot.craft.frame().load.burns {
             // From just this side of the wall, where its blast opens out.
             let long = far(shot.go, [0.0; 3]).max(1.0e-6);
             let to = std::array::from_fn(|i| to[i] - shot.go[i] / long * 0.4);
@@ -4694,7 +4839,7 @@ impl EntityPart for FireballPart {
 }
 
 struct JetRenderer {
-    quads: Vec<model::Quad>,
+    craft: Craft,
     client: Arc<Mutex<ClientState>>,
 }
 
@@ -4704,21 +4849,20 @@ impl EntityRenderer for JetRenderer {
         entity: &EntityRenderState,
         draw: &mut dyn BlockEntityDrawContext,
     ) -> Result<(), String> {
-        let (now, turn, wheels, swung) = {
+        let (now, turn, stance) = {
             let c = lock(&self.client);
             // The pilot's own is drawn about the pilot.
             if c.riding == Some(entity.id) && c.drew.is_some_and(|t| c.ticks.wrapping_sub(t) <= 1) {
                 return Ok(());
             }
-            let parked = Panel { gear: true, ..Panel::default() };
+            let parked = Panel { craft: self.craft, gear: true, ..Panel::default() };
             (
                 c.panels.get(&entity.id).map_or(parked, |p| p.1),
                 c.attitude(entity.id, entity.partial).unwrap_or(Turn::new(entity.yaw, entity.pitch, 0.0)),
-                c.wheels.get(&entity.id).copied().unwrap_or([0.0, 1.0]),
-                c.swung(entity.id, entity.partial),
+                c.stance(entity.id, entity.partial),
             )
         };
-        draw_jet(draw, &self.quads, &now, wheels, swung, turn, entity.age);
+        draw_jet(draw, &now, stance, turn, entity.age);
         Ok(())
     }
 }
@@ -4752,7 +4896,7 @@ mod tests {
     #[test]
     fn the_speed_button_works_at_full_stick() {
         let mut c = ClientState { layout: Some(ui::Layout::read(None)), ..Default::default() };
-        assert!(rules::tuning(c.mode).high.is_some_and(|h| h[1] > 33.0), "a flight starts in the fast one");
+        assert!(rules::tuning(Craft::Raptor, c.mode).high.is_some_and(|h| h[1] > 33.0), "a flight starts in the fast one");
         c.mode = 1;
         c.vector = [0.0, 1.0];
         c.keys.sprint = true;
@@ -5083,7 +5227,7 @@ mod tests {
     /// A jet in the air under this client's own hands.
     fn aloft(mode: u8, stunt: bool) -> ClientState {
         let mut c = ClientState { riding: Some(1), mode, stunt, ..Default::default() };
-        let speed = rules::tuning(mode).dry as f32;
+        let speed = rules::tuning(Craft::Raptor, mode).dry as f32;
         let at = [0.0, 200.0, 0.0];
         c.hear(Panel { entity: 1, mine: true, at, speed, throttle: 1.0, ..Panel::default() });
         c.held = Some([0.0; 2]);
