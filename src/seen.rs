@@ -7,6 +7,20 @@ use std::ops::ControlFlow;
 /// Over it the Nether has a sky too.
 pub const NETHER_ROOF: f64 = 128.0;
 
+/// Whether nothing is over a place but a sky that gives light: none where its chunk is not there.
+pub fn sky(host: &dyn ClientHost, level: LevelRef, at: P) -> Option<bool> {
+    if !level.dimension_type(host)?.has_skylight {
+        return Some(false);
+    }
+    let mut top = None;
+    let column = [(at[0].floor() as i32, at[2].floor() as i32)];
+    let _ = level.visit_surface_heights(host, &column, Heightmap::MotionBlocking, &mut |_, h| {
+        top = h;
+        ControlFlow::Continue(())
+    });
+    top.map(|top| at[1].floor() >= f64::from(top))
+}
+
 pub struct Seen<'a> {
     host: &'a dyn ClientHost,
     level: LevelRef,

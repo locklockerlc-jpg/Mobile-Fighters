@@ -688,10 +688,11 @@ struct ClientState {
     asks: [bool; 2],
     /// By missile: where it was last tick, and is in this one.
     trails: HashMap<u32, [[f64; 3]; 2]>,
-    /// The land beyond the loaded world, and the chunks the game draws, with the tick each was
-    /// last in the picture.
+    /// The land beyond the loaded world, and the chunks the game draws.
     far: land::Far,
-    there: HashMap<(i32, i32), u32>,
+    there: HashMap<(i32, i32), land::Shown>,
+    /// The light on the pilot's own jet, as it was last drawn.
+    light: u32,
     /// Its colours, and which load of the game's pictures and which world they were taken from.
     palette: colors::Palette,
     painted: Option<(u64, LevelRef)>,
@@ -915,6 +916,7 @@ impl Default for ClientState {
             trails: HashMap::new(),
             far: land::Far::default(),
             there: HashMap::new(),
+            light: SKY,
             palette: colors::Palette::default(),
             painted: None,
             desk: desk::Desk::default(),
@@ -1777,7 +1779,7 @@ impl Mod {
         let Some(own) = c.own.filter(|_| c.riding.is_some()) else { return };
         // A chunk out of the picture may still be there, one that has gone is not.
         let ticks = c.ticks;
-        c.there.retain(|_, at| ticks.wrapping_sub(*at) < 200);
+        c.there.retain(|_, at| ticks.wrapping_sub(at.last) < 200);
         if ticks % 5 == 0 && let Some(level) = host.local_player().and_then(|p| p.entity().level(host)) {
             let columns: Vec<_> = c.there.keys().map(|(x, z)| (x * 16, z * 16)).collect();
             let mut gone = Vec::new();
@@ -1791,7 +1793,7 @@ impl Mod {
                 c.there.remove(&g);
             }
         }
-        let there = c.there.keys().copied().collect();
+        let there = c.there.iter().map(|(at, shown)| (*at, shown.whole(ticks))).collect();
         let at = own.pilot.shown();
         let above = at[1] - c.far.height(at[0], at[2]).unwrap_or(64.0);
         c.far.build(at, land::finest(above), &there, &c.palette);
@@ -3081,8 +3083,12 @@ impl Hooks for Mod {
             return;
         }
         let ticks = c.ticks;
+        // Made anew, all of them, as when the player looks further: none is there until it is back.
+        if event.view.sections.iter().all(|s| s.empty) {
+            c.there.clear();
+        }
         for s in event.view.sections.iter().filter(|s| !s.empty) {
-            c.there.insert((s.origin[0] >> 4, s.origin[2] >> 4), ticks);
+            c.there.entry((s.origin[0] >> 4, s.origin[2] >> 4)).or_insert(land::Shown::now(ticks)).last = ticks;
         }
         if c.far.is_empty() || !c.lands {
             return;
@@ -3441,6 +3447,12 @@ impl Hooks for Mod {
                     }
                 };
                 let draw = &mut *event.draw;
+                let level = host.local_player().and_then(|p| p.entity().level(host));
+                // Asked for where the game takes the light from: at the pilot.
+                if let Some((level, at)) = level.zip(feet) {
+                    c.light = daylight(draw.light(), c.light, seen::sky(host, level, at));
+                    draw.set_light(c.light);
+                }
                 // Nothing of it is left in its own fireball.
                 if !c.own.is_some_and(|o| o.ended) {
                     draw.push();
@@ -4811,6 +4823,21 @@ impl ClientState {
     }
 }
 
+/// The light of the sky at its brightest, as [`BlockEntityDrawContext::light`] has it.
+const SKY: u32 = 0xF0;
+
+/// The light on the pilot's own jet. `game` is what the game makes of the place, `last` that of the
+/// last picture, and `open` whether nothing is over it but the sky, where that is known. A chunk that
+/// has only just come has no light yet, and one still on its way never had any: a fast jet that went
+/// by the game alone would turn black in every one of them.
+fn daylight(game: u32, last: u32, open: Option<bool>) -> u32 {
+    match open {
+        Some(true) => game & !0xFF | SKY,
+        Some(false) => game,
+        None => last,
+    }
+}
+
 /// Draws the jet about its own ground point.
 fn draw_jet(draw: &mut dyn BlockEntityDrawContext, now: &Panel, stance: Stance, turn: Turn, age: f32) {
     let paint = |draw: &mut dyn BlockEntityDrawContext, q: &model::Quad, tint: u32| {
@@ -5151,6 +5178,20 @@ mod tests {
         c.layout = Some(ui::Layout::read(Some("{\"sprint_with_joystick\":true}")));
         assert_eq!(tick(&mut c, true, 1.0), 0, "the stick pushed past its edge");
         assert_eq!(tick(&mut c, true, 0.0), 0, "and coming back from it");
+    }
+
+    #[test]
+    fn a_jet_under_the_open_sky_is_never_black() {
+        // By day as the game has it, whatever a chunk without its light says.
+        assert_eq!(daylight(0x00F0, 0x00F0, Some(true)), 0x00F0);
+        assert_eq!(daylight(0x0000, 0x00F0, Some(true)), 0x00F0);
+        assert_eq!(daylight(0x5000, 0x00F0, Some(true)), 0x50F0, "over a lamp");
+        // Under a roof as dark as it is there.
+        assert_eq!(daylight(0x7010, 0x00F0, Some(false)), 0x7010);
+        // Over land still on its way as it was.
+        assert_eq!(daylight(0x0000, 0x00F0, None), 0x00F0);
+        assert_eq!(daylight(0x0000, 0x7010, None), 0x7010);
+        assert_eq!(ClientState::default().light, SKY);
     }
 
     #[test]

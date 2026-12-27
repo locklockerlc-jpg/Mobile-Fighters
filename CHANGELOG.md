@@ -2,6 +2,13 @@
 
 What is new in each version, newest first.
 
+## Not out yet
+
+- **No more holes in the land at top speed.** Low and fast, patches of sky could show through the ground for a moment, because the far land made room for chunks that were still coming up. Now it stays under them until they are whole.
+- **The jet no longer turns black for a moment** where it flies over land that has only just been sent and has no light yet. Under a roof it is as dark as before.
+
+Every jet flies and looks as before.
+
 ## 2.3.0 (27 December 2026)
 
 **A fourth jet: the SR-71 Blackbird.**

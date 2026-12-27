@@ -781,13 +781,14 @@ def test_cobra(game, field):
     during = pilot.going(6)
     game.do("key s up")
     game.do("key w down")
-    after = pilot.until(lambda n: n["speed"] > 25, 20)
+    # As before: over land that is not loaded yet the game knows of no jet for a moment.
+    after = pilot.until(lambda n: n["speed"] > 25 and game.do("status")["riding"] is not None, 20)
     lost = during["speed"] / before["speed"]
     if JET == JETS["su57"][0]:
         yield lost < 0.65, f"from {before['speed']:.0f} down to {during['speed']:.0f} blocks a second"
     else:
         yield lost > 0.65, f"from {before['speed']:.0f} to {during['speed']:.0f} blocks a second"
-    yield after is not None and game.do("status")["riding"] is not None, "flies on"
+    yield after is not None, "flies on"
 
 
 def test_eject(game, field):
