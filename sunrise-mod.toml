@@ -1,6 +1,6 @@
 id = "mobile_fighters"
 name = "Mobile Fighters"
-version = "2.3.1"
+version = "2.3.2"
 description = "Fly an F-22 Raptor, Su-57 Felon, F-16 Falcon or SR-71 Blackbird on a phone or a PC, at up to 980 blocks a second: missiles that bring down buildings, flares, six cameras."
 authors = ["looblca"]
 license = "MIT"

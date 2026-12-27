@@ -2,7 +2,7 @@
 
 What is new in each version, newest first.
 
-## Not out yet
+## 2.3.2 (27 December 2026)
 
 - **You see a missile that is after you.** So far there was only the warning: the missile itself showed up at the very last moment, if at all. Now it is there with its smoke trail from the moment it is launched, exactly as near to your jet as it really is, at any speed.
 - **Others' missiles leave their smoke trails, and can be seen from far off.**
