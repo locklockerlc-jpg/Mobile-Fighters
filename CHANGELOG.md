@@ -2,7 +2,7 @@
 
 What is new in each version, newest first.
 
-## 2.3.0 (not released yet)
+## 2.3.0 (27 December 2026)
 
 **A fourth jet: the SR-71 Blackbird.**
 
