@@ -179,6 +179,7 @@ Point the crosshair at a building. When it is near enough, a mark appears on it 
 
 - The missile goes **through the wall** and off in the room behind it. From straight above it goes down to the lowest room.
 - **What has nothing left to stand on comes down.** Hit a tower at its foot, and all of it falls.
+- **Aim low.** A hit on the ground floor usually brings down the whole house. One under the roof takes the roof, and leaves the rest.
 - Strong stone gives some shelter, and nothing breaks bedrock or obsidian.
 - What is in a chest is not lost. When the chest breaks, its things fall to the ground.
 
