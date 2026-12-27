@@ -842,6 +842,9 @@ def test_missile(game, field):
     pilot.steer(0, 45)
     game.wait(40)
     yield game.heard("missile_launch") > before, "leaves the jet"
+    # The jet has gone so far by now that the wall may not be loaded any more.
+    game.get_out()
+    game.go(field.x + 0.5, Field.HIGH + 10, 120)
     left = field.left(165, high=31)
     yield left < whole, f"breaks {whole - left} of the wall's {whole} blocks"
 
@@ -995,7 +998,16 @@ def test_reload(game, field):
     world = game.now()["world"]
     at = game.at()[1]
     game.do("pause")
-    leave = next(w["id"] for w in game.do("ui")["widgets"] if "title" in w["label"].lower() or "quit" in w["label"].lower())
+    # The menu takes a moment to be drawn, and no ticks go by in it.
+    for _ in range(40):
+        leave = [w["id"] for w in game.do("ui")["widgets"] if "title" in w["label"].lower() or "quit" in w["label"].lower()]
+        if leave:
+            break
+        time.sleep(0.25)
+    else:
+        game.do("key escape tap")
+        raise Trouble("the pause menu has no way out of the world")
+    leave = leave[0]
     game.do(f"click {leave}")
     game.do("wait-for screen title --timeout 30")
     game.do(f"open {world}")

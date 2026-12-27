@@ -180,7 +180,7 @@ Point the crosshair at a building. When it is near enough, a mark appears on it 
 - The missile goes **through the wall** and off in the room behind it. From straight above it goes down to the lowest room.
 - **What has nothing left to stand on comes down.** Hit a tower at its foot, and all of it falls.
 - Strong stone gives some shelter, and nothing breaks bedrock or obsidian.
-- What was in a chest is not lost, unless the blast itself broke the chest.
+- What is in a chest is not lost. When the chest breaks, its things fall to the ground.
 
 ## 🛫 Your first flight
 
