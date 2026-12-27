@@ -177,6 +177,36 @@ const TOLD: f64 = 400.0;
 const GUESSED: f64 = 16.0;
 const GUESSES: u32 = 200;
 
+/// Server to a pilot, each tick: a missile that is after them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Wire)]
+struct Hunter {
+    missile: u32,
+    /// The kind of jet it came from, and which of its missiles it is.
+    craft: Craft,
+    n: u8,
+    /// Where it is, seen from the pilot's jet. At their speed its own place would be old news by far.
+    off: [f64; 3],
+    go: [f64; 3],
+}
+/// Ticks without word of one until it is gone.
+const LOST: u32 = 6;
+
+/// The same as the pilot sees it.
+#[derive(Clone, Copy, Debug)]
+struct Chaser {
+    told: Hunter,
+    /// Where it was drawn last tick, and is in this one.
+    off: [[f64; 3]; 2],
+    age: u32,
+    quiet: u32,
+}
+
+impl Chaser {
+    fn from(&self, jet: [f64; 3], partial: f64) -> [f64; 3] {
+        brush::add(jet, brush::mix(self.off[0], self.off[1], partial), 1.0)
+    }
+}
+
 /// Server to those near: someone hangs from a parachute, or no longer does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Wire)]
 struct Chute {
@@ -505,8 +535,12 @@ struct Shot {
     kick: [f64; 3],
     age: u32,
     craft: Craft,
+    /// Which of its jet's missiles it is.
+    n: u8,
     jet: EntityRef,
     pilot: EntityRef,
+    /// The jet it was last after: its pilot is told where it is.
+    after: Option<EntityRef>,
 }
 /// How far a pilot can be from the jet they just got out of, at its fastest.
 const ABOUT: f64 = 120.0;
@@ -679,6 +713,8 @@ struct ClientState {
     /// The pilot's own missiles, and the server's of the same, which are not shown to them.
     darts: Vec<arms::Dart>,
     mirrored: Vec<u32>,
+    /// Missiles that are after the pilot.
+    chasers: Vec<Chaser>,
     serial: u32,
     /// Words sent to the server, and the ticks since the last.
     said: u32,
@@ -908,6 +944,7 @@ impl Default for ClientState {
             guessed: Vec::new(),
             darts: Vec::new(),
             mirrored: Vec::new(),
+            chasers: Vec::new(),
             serial: 0,
             said: 0,
             quiet: 0,
@@ -1161,6 +1198,7 @@ impl ClientState {
     /// The instruments of the pilot's own jet, once a tick, as if the server had told them, and
     /// what the pilot hears of it: at once, not when the server has got round to it.
     fn note(&mut self, asked: [bool; 2]) -> Vec<Cue> {
+        self.chase();
         let Some((jet, own)) = self.riding.zip(self.own.as_mut()) else { return Vec::new() };
         let armed = own.pilot.flight.craft.armed();
         // What is not there does not even click.
@@ -1288,6 +1326,28 @@ impl ClientState {
                 self.mirrored.remove(0);
             }
         }
+    }
+
+    /// Takes in word of a missile that is after the pilot.
+    fn hunted(&mut self, told: Hunter) {
+        if let Some(c) = self.chasers.iter_mut().find(|c| c.told.missile == told.missile) {
+            (c.told, c.quiet) = (told, 0);
+        } else if self.chasers.len() < 16 {
+            self.chasers.push(Chaser { told, off: [told.off; 2], age: 0, quiet: 0 });
+        }
+    }
+
+    /// Those, a tick on.
+    fn chase(&mut self) {
+        self.chasers.retain_mut(|c| {
+            (c.off, c.age, c.quiet) = ([c.off[1], c.told.off], c.age + 1, c.quiet + 1);
+            c.quiet < LOST
+        });
+    }
+
+    /// Whether the pilot is shown a missile by other means than its entity.
+    fn shown(&self, missile: u32) -> bool {
+        self.mirrored.contains(&missile) || self.chasers.iter().any(|c| c.told.missile == missile)
     }
 
     /// Takes in a panel.
@@ -1538,6 +1598,7 @@ struct Mod {
     touch: OnceLock<ToServer<Touch>>,
     panel: Arc<OnceLock<ToClient<Panel>>>,
     blast: Arc<OnceLock<ToClient<Blast>>>,
+    hunter: Arc<OnceLock<ToClient<Hunter>>>,
     chute: Arc<OnceLock<ToClient<Chute>>>,
     cue: Arc<OnceLock<ToClient<Cue>>>,
     ahead: Arc<OnceLock<ToClient<Ahead>>>,
@@ -1730,6 +1791,9 @@ impl Mod {
             for d in &c.darts {
                 spots.push(show::Spot { id: d.id, at: d.after(partial), go: d.go, flare: false });
             }
+            for (m, own) in c.chasers.iter().filter_map(|m| Some((m, c.own?))) {
+                spots.push(show::Spot { id: m.told.missile, at: m.from(own.pilot.shown(), partial), go: m.told.go, flare: false });
+            }
             for (n, (at, go, _)) in c.flares.iter().enumerate() {
                 spots.push(show::Spot { id: n as u32, at: brush::add(*at, *go, partial), go: *go, flare: true });
             }
@@ -1896,11 +1960,20 @@ impl Mod {
             let _ = level.visit_entities_in(host, eye.map(|v| v - 96.0), eye.map(|v| v + 96.0), &mut |e| {
                 match e.kind(host).and_then(|k| k.id(host)).as_deref() {
                     Some(FIREBALL) => seen.extend(e.position(host).map(|at| (e.id(), at))),
-                    Some(MISSILE) if !lock(&self.client).mirrored.contains(&e.id()) => shots.extend(e.position(host).map(|at| (e.id(), at))),
                     _ => {}
                 }
                 ControlFlow::Continue(())
             });
+            // By their numbers, as their jets' panels tell them: the game's search does not find what
+            // mods add.
+            let others: Vec<u32> = {
+                let c = lock(&self.client);
+                c.makes.iter().map(|m| m.0).filter(|id| !c.shown(*id)).collect()
+            };
+            shots.extend(others.into_iter().filter_map(|id| {
+                let e = host.entity(id).filter(|e| e.kind(host).and_then(|k| k.id(host)).as_deref() == Some(MISSILE))?;
+                Some((id, e.position(host)?))
+            }));
             let land = seen::Seen::new(host, level);
             let mut c = lock(&self.client);
             let mut struck = Vec::new();
@@ -2239,8 +2312,8 @@ impl Mod {
         let _ = level.visit_entities_in(host, at.map(|v| v - scope), at.map(|v| v + scope), &mut |e| {
             if e != me && Some(e.id()) != jet && let Some(p) = e.position(host) {
                 let what = match e.kind(host).and_then(|k| k.id(host)).as_deref() {
-                    Some(k) if Craft::of(k).is_some() => Some(ui::Contact::Jet),
-                    Some(MISSILE) => Some(ui::Contact::Missile),
+                    // What this mod adds is looked up below.
+                    Some(k) if k == MISSILE || Craft::of(k).is_some() => None,
                     Some("minecraft:player") => Some(ui::Contact::Person),
                     _ => hostile(host, e).then_some(ui::Contact::Hostile),
                 };
@@ -2248,7 +2321,20 @@ impl Mod {
             }
             if found.len() < 40 { ControlFlow::Continue(()) } else { ControlFlow::Break(()) }
         });
-        lock(&self.client).contacts = found;
+        let mut c = lock(&self.client);
+        let near = |p: [f64; 3]| (0..3).all(|i| (p[i] - at[i]).abs() < scope);
+        let jets = c.panels.keys().filter(|id| Some(**id) != jet).map(|id| (*id, ui::Contact::Jet));
+        let shots = c.makes.iter().map(|m| m.0).filter(|id| !c.shown(*id)).map(|id| (id, ui::Contact::Missile));
+        found.extend(jets.chain(shots).filter_map(|(id, what)| {
+            let e = host.entity(id)?;
+            let kind = e.kind(host).and_then(|k| k.id(host))?;
+            let same = if what == ui::Contact::Jet { Craft::of(&kind).is_some() } else { kind == MISSILE };
+            Some((e.position(host).filter(|p| same && near(*p))?, what))
+        }));
+        if let Some(own) = c.own {
+            found.extend(c.chasers.iter().map(|m| (m.from(own.pilot.at, 1.0), ui::Contact::Missile)));
+        }
+        c.contacts = found;
     }
 
     /// What a tap on the flight menu does.
@@ -2688,8 +2774,9 @@ impl Hooks for Mod {
         r.declare_general_entity(
             "missile",
             GeneralEntityCategory::Misc,
-            0.6,
-            0.6,
+            // As long as it looks: smaller ones the game draws only close by.
+            3.2,
+            3.2,
             None,
             GeneralSavePolicy::NoSave,
             false,
@@ -2702,7 +2789,7 @@ impl Hooks for Mod {
             &[],
         )
         .expect("the missile's entity type");
-        r.entity_part(MISSILE, MissilePart { server: self.server.clone(), blast: self.blast.clone(), cue: self.cue.clone() });
+        r.entity_part(MISSILE, MissilePart { server: self.server.clone(), blast: self.blast.clone(), hunter: self.hunter.clone(), cue: self.cue.clone() });
         let tracer = r.particle_key("minecraft:crit");
         let hit = r.particle_key("minecraft:poof");
         let part = JetPart {
@@ -2784,6 +2871,15 @@ impl Hooks for Mod {
             },
         );
         let _ = self.blast.set(blast);
+        let client = self.client.clone();
+        let hunter = v1.play_to_client_typed::<Hunter>(
+            PayloadId("mobile_fighters:hunter".into()),
+            move |told, _| {
+                lock(&client).hunted(told);
+                Ok(())
+            },
+        );
+        let _ = self.hunter.set(hunter);
         let client = self.client.clone();
         let chute = v1.play_to_client_typed::<Chute>(
             PayloadId("mobile_fighters:chute".into()),
@@ -3176,6 +3272,7 @@ impl Hooks for Mod {
                 c.flares.clear();
                 c.salvos.clear();
                 c.darts.clear();
+                c.chasers.clear();
                 c.trails.clear();
                 (c.mine, c.riding, c.bridged) = (None, None, false);
                 c.heard.clear();
@@ -3189,6 +3286,7 @@ impl Hooks for Mod {
                 }
                 // What they let go is the server's to show from here on.
                 c.darts.clear();
+                c.chasers.clear();
                 c.mirrored.clear();
                 (c.own, c.shot, c.told, c.held, c.dragged) = (None, None, None, None, [0.0; 2]);
                 c.clock = f64::from(c.ticks);
@@ -3480,6 +3578,15 @@ impl Hooks for Mod {
                     draw.rotate_about([0.0, 1.0, 0.0], event.player.body_yaw, [0.0; 3]);
                     draw.translate(std::array::from_fn(|i| (at[i] - feet[i]) as f32));
                     draw_missile(draw, d.craft, d.n, d.age as f32 + event.player.partial, yaw, pitch);
+                    draw.pop();
+                }
+                for (m, own, feet) in c.chasers.iter().filter_map(|m| Some((m, c.own?, feet?))) {
+                    let at = m.from(own.pilot.shown(), event.player.partial.into());
+                    let [yaw, pitch] = arms::angles(m.told.go);
+                    draw.push();
+                    draw.rotate_about([0.0, 1.0, 0.0], event.player.body_yaw, [0.0; 3]);
+                    draw.translate(std::array::from_fn(|i| (at[i] - feet[i]) as f32));
+                    draw_missile(draw, m.told.craft, m.told.n, m.age as f32 + event.player.partial, yaw, pitch);
                     draw.pop();
                 }
                 return Flow::Cancel;
@@ -3848,7 +3955,7 @@ impl JetPart {
                 let target = locked.map(|t| t.0);
                 let mut s = lock(&self.server);
                 let spot = spot.filter(|_| target.is_none());
-                s.shots.insert(shot, Shot { target, lure: None, spot, go, kick, age: 0, craft: self.craft, jet, pilot });
+                s.shots.insert(shot, Shot { target, lure: None, spot, go, kick, age: 0, craft: self.craft, n: left, jet, pilot, after: None });
                 if let Some(j) = s.jets.get_mut(&jet) {
                     j.shot = shot.id();
                 }
@@ -4958,7 +5065,7 @@ impl EntityRenderer for MissileRenderer {
         let id = entity.id as u32;
         let (craft, n) = {
             let c = lock(&self.0);
-            if c.mirrored.contains(&id) {
+            if c.shown(id) {
                 return Ok(());
             }
             c.makes.iter().find(|m| m.0 == id).map_or_else(Default::default, |m| (m.1, m.2))
@@ -4972,6 +5079,7 @@ impl EntityRenderer for MissileRenderer {
 struct MissilePart {
     server: Arc<Mutex<ServerState>>,
     blast: Arc<OnceLock<ToClient<Blast>>>,
+    hunter: Arc<OnceLock<ToClient<Hunter>>>,
     cue: Arc<OnceLock<ToClient<Cue>>>,
 }
 
@@ -5041,6 +5149,7 @@ impl EntityPart for MissilePart {
         if let Some(t) = shot.target {
             aim = t.position(host).filter(|_| t.level(host) == Some(level));
             let jet = is_jet(host, t);
+            shot.after = Some(t).filter(|_| jet);
             if let Some(p) = &mut aim {
                 p[1] += if jet { hitbox::AXIS } else { 0.9 };
             }
@@ -5112,6 +5221,13 @@ impl EntityPart for MissilePart {
         let [yaw, pitch] = arms::angles(shot.go);
         let _ = me.set_rotation(host, yaw, pitch);
         let _ = me.set_delta_movement(host, shot.go);
+        if let (Some(jet), Some(channel)) = (shot.after, self.hunter.get())
+            && let Some(from) = jet.position(host).filter(|p| jet.level(host) == Some(level) && far(*p, to) < TOLD)
+            && let Some(player) = pilot_of(host, jet).and_then(|p| host.living(p)).and_then(|l| l.player(host))
+        {
+            let told = Hunter { missile: me.id(), craft: shot.craft, n: shot.n, off: brush::sub(to, from), go: shot.go };
+            let _ = channel.send(host, player, &told);
+        }
         lock(&self.server).shots.insert(me, shot);
     }
 }
@@ -5316,6 +5432,28 @@ mod tests {
         // Chosen on the settings page: taken in.
         assert_eq!(c.agree([Some(3), Some(0), Some(2), Some(0)]), [None; 4]);
         assert_eq!((c.mode, c.stunt, c.view, c.smoke), (3, false, 2, 0));
+    }
+
+    #[test]
+    fn a_missile_after_the_pilot_is_as_near_to_them_as_the_server_says() {
+        let mut c = ClientState::default();
+        let told = |back: f64| Hunter { missile: 9, off: [0.0, 0.0, -back], go: [0.0, 0.0, 40.0], ..Hunter::default() };
+        c.hunted(told(90.0));
+        assert!(c.shown(9) && !c.shown(8), "not once more where the game thinks it is");
+        // However fast the jet itself goes: between two ticks it closes in evenly.
+        c.hunted(told(80.0));
+        c.chase();
+        let at = |c: &ClientState, partial| c.chasers[0].from([5.0, 200.0, 1000.0], partial);
+        assert_eq!([at(&c, 0.0), at(&c, 0.5), at(&c, 1.0)], [[5.0, 200.0, 910.0], [5.0, 200.0, 915.0], [5.0, 200.0, 920.0]]);
+        // It went off, or lost them: nobody says so, there is only no more word of it.
+        for _ in 0..LOST {
+            c.chase();
+        }
+        assert!(c.chasers.is_empty());
+        for n in 0..40 {
+            c.hunted(Hunter { missile: n, ..Hunter::default() });
+        }
+        assert_eq!(c.chasers.len(), 16, "no more than anyone could tell apart");
     }
 
     #[test]

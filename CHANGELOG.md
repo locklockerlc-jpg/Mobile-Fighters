@@ -2,6 +2,14 @@
 
 What is new in each version, newest first.
 
+## Not out yet
+
+- **You see a missile that is after you.** So far there was only the warning: the missile itself showed up at the very last moment, if at all. Now it is there with its smoke trail from the moment it is launched, exactly as near to your jet as it really is, at any speed.
+- **Others' missiles leave their smoke trails, and can be seen from far off.**
+- **The scope shows other jets and missiles again.** On a PC it only showed mobs and players on foot.
+
+Every jet flies and looks as before.
+
 ## 2.3.1 (27 December 2026)
 
 - **No more holes in the land at top speed.** Low and fast, patches of sky could show in the ground for a moment. Some were real holes, where the far land made room for chunks that were still coming up; now it stays under them until they are whole. The others were new chunks, which the game first paints in the colour of the haze; at top speed the far land now covers those until they have their own colours. Only what is very tall, like an iceberg, can still come up that way.
