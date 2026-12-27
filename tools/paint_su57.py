@@ -6,16 +6,15 @@ from the nose, and each patch of the sheet then takes what lies at its place. So
 on from the body to the wings. src/su57.rs has the same patches and the same outlines."""
 import pathlib
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw
+from plans import LINE, PALE, R, RED, Plan, chord, cloud, eye, flat, lay, mix, number, petals, sides
 
-R = 138  # pixels for a block on the drawings
 T = 46.0  # sheet pixels for a block on the body
 A = pathlib.Path("assets/mobile_fighters/textures")
 rng = np.random.default_rng(57)
 
 DARK, LIGHT, BELOW = (83, 90, 98), (170, 178, 185), (178, 186, 193)
-RADOME, LINE, FAINT, SOOT = (218, 222, 223), (112, 119, 127), (146, 154, 161), (46, 49, 54)
-DARKLINE, PALE, RED = (60, 66, 73), (228, 231, 232), (166, 36, 40)
+RADOME, FAINT, SOOT, DARKLINE = (218, 222, 223), (146, 154, 161), (46, 49, 54), (60, 66, 73)
 
 # Outlines, as in src/su57.rs: across, leading edge, trailing edge.
 WING = [(2.30, 7.990, 13.830), (5.36, 11.580, 13.310), (5.59, 11.798, 13.270), (5.95, 12.140, 12.930)]
@@ -26,43 +25,6 @@ WINGS = [(718, 6, 866, 214), (870, 6, 1018, 214), (718, 220, 866, 428), (870, 22
 TAILS = [(718, 434, 828, 562), (832, 434, 942, 562), (718, 568, 828, 696), (832, 568, 942, 696)]
 VANES = [(946, 434, 1018, 510), (946, 514, 1018, 590), (946, 594, 1018, 640), (946, 644, 1018, 690)]
 FINS = [(6, 796, 128, 904), (132, 796, 254, 904), (258, 796, 380, 904), (384, 796, 506, 904)]
-
-
-class Plan:
-    """A drawing: a to the right, b down, in blocks."""
-
-    def __init__(self, a, b, color):
-        self.a, self.b = a, b
-        self.im = Image.new("RGB", [round((v[1] - v[0]) * R) for v in (a, b)], color)
-        self.d = ImageDraw.Draw(self.im)
-
-    def p(self, pts):
-        return [((x - self.a[0]) * R, (y - self.b[0]) * R) for x, y in pts]
-
-    def fill(self, pts, color):
-        self.d.polygon(self.p(pts), fill=color)
-
-    def box(self, x, y, color):
-        (x0, y0), (x1, y1) = self.p([(min(x), min(y)), (max(x), max(y))])
-        if x1 - x0 >= 1 and y1 - y0 >= 1:
-            self.d.rectangle([x0, y0, x1 - 1, y1 - 1], fill=color)
-
-    def line(self, pts, color=LINE, width=0.026):
-        self.d.line(self.p(pts), fill=color, width=max(1, round(width * R)), joint="curve")
-
-    def star(self, x, y, r, color=RED, edge=PALE, up=-1):
-        for q, c in ((r * 1.30, edge), (r, color)):
-            self.fill([(x + (q if k % 2 == 0 else q * 0.40) * np.sin(np.pi * k / 5), y + up * (q if k % 2 == 0 else q * 0.40) * np.cos(np.pi * k / 5)) for k in range(10)], c)
-
-    def look(self, a, b):
-        px = np.asarray(self.im)
-        i = lambda v, lo, n: np.clip(((v - lo) * R).astype(int), 0, n - 1)
-        return px[i(b, self.b[0], px.shape[0]), i(a, self.a[0], px.shape[1])].astype(float)
-
-
-def sides(draw):
-    for s in (1, -1):
-        draw(lambda pts: [(s * x, y) for x, y in pts], s)
 
 
 def bars(plan, rows, front, back, s, each=0.095, dark=DARK, light=LIGHT, loose=1.0):
@@ -86,10 +48,6 @@ def bars(plan, rows, front, back, s, each=0.095, dark=DARK, light=LIGHT, loose=1
         if rng.random() < 0.40 * loose:
             gap, long = rng.uniform(0.12, 0.42), rng.uniform(0.16, 0.50)
             plan.box(x, (step(f + gap), step(f + gap + long)), light)
-
-
-def chord(table, x, k):
-    return np.interp(x, [c[0] for c in table], [c[k] for c in table])
 
 
 # ---------------------------------------------------------------------------------- from above
@@ -222,15 +180,6 @@ side.box((8.0, 8.35), (0.24, 0.32), SOOT)
 side.box((4.05, 4.22), (0.16, 0.21), SOOT)
 
 
-def number(text, high, color, edge):
-    """Text in a box of its own."""
-    f = ImageFont.load_default(200)
-    l, t, r, b = f.getbbox(text)
-    im = Image.new("RGBA", (r - l + 24, b - t + 24))
-    ImageDraw.Draw(im).text((12 - l, 12 - t), text, font=f, fill=color, stroke_width=10, stroke_fill=edge)
-    return im.resize((round(im.width * high * R / im.height), round(high * R)), Image.LANCZOS)
-
-
 # The fins: across is along the jet, down is height from the tip, in blocks of the fin itself.
 fin = Plan((11.8, 14.95), (0, 2.06), LIGHT)
 high = 2.06
@@ -265,34 +214,15 @@ tag = tag.transpose(Image.FLIP_LEFT_RIGHT)
 nif.im.paste(tag, at, tag)
 
 # -------------------------------------------------------------------------------- onto the sheet
-SUB = (4, 6)
 sheet = np.zeros((512, 1024, 3)) + np.array(LIGHT)
-
-
-def cloud(shape, cell, seed):
-    r = np.random.default_rng(seed).random((shape[0] // cell + 2, shape[1] // cell + 2)) * 255
-    return np.asarray(Image.fromarray(r.astype("uint8")).resize((shape[1], shape[0]), Image.BICUBIC)).astype(float) / 255
-
-
-def lay(patch, paint, margin=2):
-    """`paint` gives colours for places on the patch, 0 to 1 across and down."""
-    x0, y0, x1, y1 = patch
-    cols = np.arange(int(x0) - margin, int(np.ceil(x1)) + margin)
-    rows = np.arange(int(y0) // 2 - 1, int(np.ceil(y1 / 2)) + 1)
-    cols, rows = cols[(cols >= 0) & (cols < 1024)], rows[(rows >= 0) & (rows < 512)]
-    u = ((cols[:, None] + (np.arange(SUB[0]) + 0.5) / SUB[0]).ravel() - x0) / (x1 - x0)
-    v = ((rows[:, None] + (np.arange(SUB[1]) + 0.5) / SUB[1]).ravel() * 2 - y0) / (y1 - y0)
-    u, v = np.meshgrid(u.clip(0, 0.9999), v.clip(0, 0.9999))
-    c = paint(u, v).reshape(len(rows), SUB[1], len(cols), SUB[0], 3).mean((1, 3))
-    sheet[rows[0] : rows[-1] + 1, cols[0] : cols[-1] + 1] = c
 
 
 LONG = 6 + 17.0 * T
 span = lambda v: v * 17.0
-lay((4, 6, 256, LONG), lambda u, v: top.look((130 - (4 + u * 252)) / T, span(v)), 0)
-lay((260, 6, 512, LONG), lambda u, v: low.look((260 + u * 252 - 386) / T, span(v)), 0)
-lay((516, 6, 612, LONG), lambda u, v: side.look(span(v), 0.98 - u * 96 / T), 0)
-lay((616, 6, 714, LONG), lambda u, v: side.look(span(v), (u * 98 - 2) / T - 1.08), 0)
+lay(sheet, (4, 6, 256, LONG), lambda u, v: top.look((130 - (4 + u * 252)) / T, span(v)), 0)
+lay(sheet, (260, 6, 512, LONG), lambda u, v: low.look((260 + u * 252 - 386) / T, span(v)), 0)
+lay(sheet, (516, 6, 612, LONG), lambda u, v: side.look(span(v), 0.98 - u * 96 / T), 0)
+lay(sheet, (616, 6, 714, LONG), lambda u, v: side.look(span(v), (u * 98 - 2) / T - 1.08), 0)
 for table, patches in ((WING, WINGS), (TAIL, TAILS), (VANE, VANES)):
     for n, patch in enumerate(patches):
         plan, s = (top, low)[n // 2], (1, -1)[n % 2]
@@ -303,7 +233,7 @@ for table, patches in ((WING, WINGS), (TAIL, TAILS), (VANE, VANES)):
             f, b = chord(table, x, 1), chord(table, x, 2)
             return plan.look(s * x, f + (b - f) * v)
 
-        lay(patch, paint, 1)
+        lay(sheet, patch, paint, 1)
 for n, patch in enumerate(FINS):
 
     def paint(u, v):
@@ -312,7 +242,7 @@ for n, patch in enumerate(FINS):
         f, b = lead(1 - v), trail(1 - v)
         return plan.look(f + (b - f) * t, v * high)
 
-    lay(patch, paint, 1)
+    lay(sheet, patch, paint, 1)
 
 
 # Wear: soft clouds of lighter and darker grey, and grime that runs back.
@@ -322,20 +252,6 @@ skin[396:453, :508] = 1
 grain = cloud((512, 1024), 46, 1) * 0.6 + cloud((512, 1024), 9, 2) * 0.4
 streak = np.repeat(cloud((512 // 16, 1024), 5, 3), 16, 0)
 sheet += ((grain[..., None] - 0.5) * 15 + (streak[..., None] - 0.5) * 7) * skin
-mix = lambda a, b, t: np.array(a, float) + (np.array(b, float) - np.array(a, float)) * t[..., None]
-
-
-def petals(u, v):
-    along = v / 0.9
-    c = mix((92, 88, 84), (58, 58, 62), np.clip(along * 1.6, 0, 1))
-    c = np.where((along < 0.27)[..., None], mix((98, 101, 106), (80, 82, 86), along / 0.27), c)
-    c += (np.sin(u * np.pi * 14) * 9)[..., None]
-    c = np.where((np.abs((u * 14 + 0.5) % 1 - 0.5) < 0.07)[..., None], c * 0.45, c)
-    for ring in (0.27, 0.40, 0.52, 0.665, 0.83):
-        c = np.where((np.abs(along - ring) < 0.012)[..., None], c * 0.5, c)
-    # Burnt blue and straw towards the end.
-    c += np.exp(-(((along - 0.76) / 0.06) ** 2))[..., None] * np.array([-4, 2, 16]) + np.exp(-(((along - 0.90) / 0.05) ** 2))[..., None] * np.array([20, 12, -2])
-    return np.where((v > 0.91)[..., None], np.array([44.0, 42, 42]), c)
 
 
 def glass(u, v):
@@ -352,14 +268,13 @@ def glass(u, v):
     return np.where((along > 4.41)[..., None], np.array(DARK, float), c)
 
 
-lay((6, 910, 206, 1018), petals)
-lay((212, 910, 372, 1018), glass)
-lay((378, 910, 506, 1018), lambda u, v: mix((150, 157, 163), (22, 24, 28), np.clip(v * 2.2, 0, 1) ** 0.6) + (np.abs((u * 14) % 1 - 0.5) < 0.05)[..., None] * -14)
-flat = lambda c: lambda u, v: np.zeros((*u.shape, 3)) + np.array(c)
+lay(sheet, (6, 910, 206, 1018), petals)
+lay(sheet, (212, 910, 372, 1018), glass)
+lay(sheet, (378, 910, 506, 1018), lambda u, v: mix((150, 157, 163), (22, 24, 28), np.clip(v * 2.2, 0, 1) ** 0.6) + (np.abs((u * 14) % 1 - 0.5) < 0.05)[..., None] * -14)
 # Plain ones: dark, metal and white where the F-22's sheet has them too, then its grey and glass.
 for x, c in ((690, (32, 35, 40)), (750, (150, 154, 160)), (810, (255, 255, 255)), (870, LIGHT)):
-    lay((x, 890, x + 60, 950), flat(c), 0)
-lay((930, 890, 990, 950), lambda u, v: mix((66, 82, 96), (16, 20, 26), np.clip(np.hypot(u - 0.42, v - 0.36) * 2, 0, 1)), 0)
+    lay(sheet, (x, 890, x + 60, 950), flat(c), 0)
+lay(sheet, (930, 890, 990, 950), eye, 0)
 Image.fromarray(sheet.clip(0, 255).round().astype("uint8")).convert("RGBA").save(A / "entity/su57.png", optimize=True)
 
 # ---------------------------------------------------------------- the item: from above, nose to the top right

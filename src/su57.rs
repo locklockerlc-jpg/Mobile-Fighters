@@ -5,14 +5,13 @@
 
 use super::{
     craft::Swing,
-    model::{Limb, P, Part, Quad, Sheet},
+    kit::{self, AXIS, DARK, Kit, Patch, Plan, WHITE, within},
+    model::{self, Limb, P, Part, Quad, Sheet},
 };
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::TAU;
 
 /// How far ahead of the entity the nose is. Places along the jet are blocks back from it.
 const NOSE: f32 = 9.4;
-/// The height of its middle, from which heights on it count.
-const AXIS: f32 = 1.75;
 
 /// Middle and half size of each box, as in src/hitbox.rs.
 pub const BOXES: [[super::hitbox::P; 2]; 30] = [
@@ -78,22 +77,9 @@ pub const PROBES: [super::hitbox::P; 17] = [
 
 // ------------------------------------------------------------------------------------- the sheet
 
-/// The sheet's width, and its pixels for a block on the long drawings of the body.
-/// tools/paint_su57.py has the same, and the same rectangles.
-const SHEET: f32 = 1024.0;
-const TEXELS: f32 = 46.0;
-
-/// The drawings of the body run down the sheet: from above, from below, and the sides on their
-/// sides, their upper edges to the right on the left one and to the left on the right one.
-#[derive(Clone, Copy)]
-enum View {
-    Top,
-    Bottom,
-    Left,
-    Right,
-}
-
-type Patch = [f32; 4];
+/// Where the drawings of the body are on the sheet. tools/paint_su57.py has the same, and the same
+/// rectangles.
+const PLAN: Plan = Plan { nose: NOSE, texels: 46.0, top: 130.0, bottom: 386.0, left: [516.0, 0.98], right: [618.0, 1.08] };
 
 const WINGS: [Patch; 4] =
     [[718.0, 6.0, 866.0, 214.0], [870.0, 6.0, 1018.0, 214.0], [718.0, 220.0, 866.0, 428.0], [870.0, 220.0, 1018.0, 428.0]];
@@ -107,123 +93,9 @@ const FINS: [Patch; 4] =
 const PETALS: Patch = [6.0, 910.0, 206.0, 1018.0];
 const GLASS: Patch = [212.0, 910.0, 372.0, 1018.0];
 const DUCT: Patch = [378.0, 910.0, 506.0, 1018.0];
-/// Plain ones, where the F-22's sheet has them too: its wheels are painted from the same.
-const DARK: Patch = [700.0, 900.0, 740.0, 940.0];
-const WHITE: Patch = [820.0, 900.0, 860.0, 940.0];
 /// The light grey of its underside, and the glass of its eyes.
 const GREY: Patch = [880.0, 900.0, 920.0, 940.0];
 const EYE: Patch = [940.0, 900.0, 980.0, 940.0];
-
-fn pixel(view: View, p: P) -> [f32; 2] {
-    let (down, up) = (6.0 + (NOSE - p[2]) * TEXELS, p[1] - AXIS);
-    match view {
-        View::Top => [130.0 - p[0] * TEXELS, down],
-        View::Bottom => [386.0 + p[0] * TEXELS, down],
-        View::Left => [516.0 + (up + 0.98) * TEXELS, down],
-        View::Right => [618.0 + (1.08 - up) * TEXELS, down],
-    }
-}
-
-/// A place on a patch, by how far across and down it is.
-fn within(p: Patch, [a, b]: [f32; 2], [c, d]: [f32; 2]) -> Patch {
-    [p[0] + (p[2] - p[0]) * a, p[1] + (p[3] - p[1]) * c, p[0] + (p[2] - p[0]) * b, p[1] + (p[3] - p[1]) * d]
-}
-
-fn normal([a, b, c, d]: [P; 4]) -> P {
-    let sub = |p: P, q: P| -> P { std::array::from_fn(|i| p[i] - q[i]) };
-    let (u, v) = (sub(c, a), sub(d, b));
-    [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
-}
-
-/// What the shape is put together from.
-struct Kit(Sheet);
-
-impl Kit {
-    fn patch(&mut self, on: Patch, corners: [P; 4], tint: u32, part: Part, limb: Limb) {
-        self.0.add(on.map(|v| v.clamp(1.0, SHEET - 1.0) * 16.0 / SHEET), corners, tint, part, limb);
-    }
-
-    /// A piece of the skin with the paint of its place, from whichever side it faces most.
-    fn skin(&mut self, corners: [P; 4]) {
-        let n = normal(corners);
-        let long = n.iter().map(|v| v * v).sum::<f32>().sqrt();
-        if long < 1.0e-4 {
-            return;
-        }
-        let view = match () {
-            () if n[1] > 0.5 * long => View::Top,
-            () if n[1] < -0.5 * long => View::Bottom,
-            () if n[0] > 0.0 => View::Left,
-            () => View::Right,
-        };
-        let [a, b, c, d] = corners.map(|p| pixel(view, p));
-        let on = [(a[0] + b[0]) / 2.0, (a[1] + d[1]) / 2.0, (c[0] + d[0]) / 2.0, (b[1] + c[1]) / 2.0];
-        self.patch(on, corners, 0xFFFFFF, Part::Body, Limb::Still);
-    }
-
-    /// A hull between rings of points from the nose back. Each ring goes from the top round the left
-    /// side to the bottom, and with `closed` on up the other side, or else that is its mirror image.
-    fn hull<const N: usize>(&mut self, rings: &[[P; N]], closed: bool) {
-        for pair in rings.windows(2) {
-            let (f, b) = (pair[0], pair[1]);
-            for i in 0..if closed { N } else { N - 1 } {
-                let j = (i + 1) % N;
-                // Where the edge runs out aslant, the straight cut paint only fits short pieces.
-                let slant = (b[i][0] - f[i][0]).abs().max((b[j][0] - f[j][0]).abs());
-                let cuts = if closed || slant < 0.16 || f[i][0].min(f[j][0]) < 0.6 { 1 } else { (slant / 0.15).ceil() as usize };
-                let at = |n: usize, k: usize| -> P { std::array::from_fn(|c| f[k][c] + (b[k][c] - f[k][c]) * n as f32 / cuts as f32) };
-                for n in 0..cuts {
-                    let q = [at(n, j), at(n + 1, j), at(n + 1, i), at(n, i)];
-                    self.skin(q);
-                    if !closed {
-                        let [a, b, c, d] = q.map(|p| [-p[0], p[1], p[2]]);
-                        self.skin([d, c, b, a]);
-                    }
-                }
-            }
-        }
-    }
-
-    /// The same on both sides of the jet.
-    fn pair<const N: usize>(&mut self, rings: &[[P; N]]) {
-        self.hull(rings, true);
-        // Mirrored it would go round the other way.
-        let other: Vec<[P; N]> =
-            rings.iter().map(|r| std::array::from_fn(|i| { let p = r[(N - i) % N]; [-p[0], p[1], p[2]] })).collect();
-        self.hull(&other, true);
-    }
-
-    /// A flat surface on both sides, between chords from its root to its tip: across, leading edge
-    /// and trailing edge, in blocks. `rise` gives its height across. Its paint is laid out straight,
-    /// for the left and the right one from above, then from below.
-    fn plane(&mut self, chords: &[[f32; 3]], rise: impl Fn(f32) -> f32, thick: [f32; 2], on: &[Patch; 4], limbs: [Limb; 2], cuts: &[[f32; 2]]) {
-        let (root, tip) = (chords[0][0], chords[chords.len() - 1][0]);
-        let part = |x: f32| (x - root) / (tip - root);
-        for (which, side) in [1.0f32, -1.0].into_iter().enumerate() {
-            for pair in chords.windows(2) {
-                for cut in cuts.windows(2) {
-                    for (face, up) in [1.0f32, -1.0].into_iter().enumerate() {
-                        let at = |c: [f32; 3], [back, full]: [f32; 2]| -> P {
-                            let fat = thick[0] + (thick[1] - thick[0]) * part(c[0]);
-                            [side * c[0], AXIS + rise(c[0]) + up * fat * full, NOSE - c[1] - (c[2] - c[1]) * back]
-                        };
-                        let [inner, outer] = [pair[0], pair[1]].map(|c| [at(c, cut[0]), at(c, cut[1])]);
-                        let (a, b) = (part(pair[0][0]), part(pair[1][0]));
-                        let down = [cut[0][0], cut[1][0]];
-                        let on = on[face * 2 + which];
-                        // The left wing's tip is to the left from above, and to the right from below.
-                        let (corners, on) = if side * up > 0.0 {
-                            ([outer[0], outer[1], inner[1], inner[0]], within(on, [1.0 - b, 1.0 - a], down))
-                        } else {
-                            ([inner[0], inner[1], outer[1], outer[0]], within(on, [a, b], down))
-                        };
-                        self.patch(on, corners, 0xFFFFFF, Part::Body, limbs[which]);
-                    }
-                }
-            }
-        }
-    }
-}
 
 // ------------------------------------------------------------------------------------- the shape
 
@@ -295,15 +167,9 @@ const NACELLE: [[f32; 4]; 7] = [
 ];
 const NACELLE_SIDES: usize = 14;
 
-/// A ring about an engine's middle: wide and high, and square by `n`.
-fn ring<const N: usize>(x: f32, y: f32, [wide, high]: [f32; 2], n: f32, along: impl Fn(P) -> f32) -> [P; N] {
-    std::array::from_fn(|i| {
-        let (s, c) = (i as f32 / N as f32 * TAU).sin_cos();
-        let round = |v: f32| v.abs().powf(2.0 / n).copysign(v);
-        // From the top round by the left.
-        let p = [x + wide * round(s), AXIS + y + high * round(c), 0.0];
-        [p[0], p[1], NOSE - along(p)]
-    })
+/// A ring about a place on it.
+fn ring<const N: usize>(x: f32, y: f32, size: [f32; 2], n: f32, along: impl Fn(P) -> f32) -> [P; N] {
+    kit::ring(NOSE, x, y, size, n, along)
 }
 
 /// The wing's chords, root to tip: across, leading edge, trailing edge. The tip is cut off aslant.
@@ -340,7 +206,7 @@ const PETALS_ROUND: usize = 14;
 const HINGE: f32 = 14.30;
 
 pub fn jet() -> Vec<Quad> {
-    let mut k = Kit(Sheet::default());
+    let mut k = Kit::new(&PLAN);
     k.hull(&BODY.map(body), false);
     k.hull(
         &STING.map(|[along, wide, top, edge, bottom]| {
@@ -356,7 +222,7 @@ pub fn jet() -> Vec<Quad> {
     fins(&mut k);
     canopy(&mut k);
     eyes(&mut k);
-    k.0.0
+    k.sheet.0
 }
 
 /// The intakes with their raked lips, the bodies of the engines, and the nozzles.
@@ -383,39 +249,7 @@ fn engines(k: &mut Kit) {
             k.patch(DARK, [deep[(N - i + 1) % N], deep[N - i], deep[i], deep[i - 1]], 0x9098A0, Part::Body, Limb::Still);
         }
         let limb = if side > 0.0 { Limb::NozzleLeft } else { Limb::NozzleRight };
-        nozzle(k, side * ENGINE, limb);
-    }
-}
-
-fn nozzle(k: &mut Kit, x: f32, limb: Limb) {
-    const N: usize = PETALS_ROUND;
-    let hoop = |along: f32, r: f32| -> [P; N] { ring(x, JET, [r, r], 2.0, move |_| along) };
-    let long = NOZZLE[3][0] - NOZZLE[0][0];
-    for pair in NOZZLE.windows(2) {
-        let (f, b) = (hoop(pair[0][0], pair[0][1]), hoop(pair[1][0], pair[1][1]));
-        let down = [pair[0][0], pair[1][0]].map(|a| (a - NOZZLE[0][0]) / long * 0.9);
-        for i in 0..N {
-            let j = (i + 1) % N;
-            // A petal to each side of it, and again on the other half.
-            let a = (i % (N / 2)) as f32 / (N / 2) as f32;
-            k.patch(within(PETALS, [a, a + 2.0 / N as f32], down), [f[j], b[j], b[i], f[i]], 0xFFFFFF, Part::Nozzle, limb);
-        }
-    }
-    // The petals end in teeth.
-    let [end, r] = NOZZLE[3];
-    let (edge, tips) = (hoop(end, r), hoop(end + 0.13, r - 0.035));
-    let (lip, deep) = (hoop(end + 0.005, r - 0.022), hoop(end - 1.05, 0.30));
-    for i in 0..N {
-        let j = (i + 1) % N;
-        let tip: P = std::array::from_fn(|n| (tips[i][n] + tips[j][n]) / 2.0);
-        for q in [[edge[j], tip, tip, edge[i]], [edge[i], tip, tip, edge[j]]] {
-            k.patch(within(PETALS, [0.02, 0.10], [0.92, 1.0]), q, 0xFFFFFF, Part::Nozzle, limb);
-        }
-        // The inside: walls that the fire lights, and the fire at their end.
-        k.patch(WHITE, [lip[j], deep[j], deep[i], lip[i]], 0xFFFFFF, Part::Throat, limb);
-    }
-    for i in 1..=N / 2 {
-        k.patch(WHITE, [deep[i - 1], deep[i], deep[N - i], deep[(N - i + 1) % N]], 0xFFFFFF, Part::Glow, limb);
+        k.nozzle::<PETALS_ROUND>([side * ENGINE, JET], &NOZZLE, 0.13, PETALS, limb);
     }
 }
 
@@ -443,10 +277,9 @@ fn drop(x: f32) -> f32 {
 }
 
 fn planes(k: &mut Kit) {
-    let still = [Limb::Still; 2];
-    k.plane(&WING, drop, [0.150, 0.030], &WINGS, still, &[[0.0, 0.0], [0.10, 0.62], [0.42, 1.0], [0.80, 0.42], [1.0, 0.0]]);
-    k.plane(&TAIL, |_| 0.0, [0.080, 0.022], &TAILS, [Limb::TailLeft, Limb::TailRight], &[[0.0, 0.0], [0.35, 1.0], [1.0, 0.0]]);
-    k.plane(&VANE, |_| 0.0, [0.085, 0.045], &VANES, [Limb::VaneLeft, Limb::VaneRight], &[[0.0, 0.0], [0.55, 0.85], [1.0, 1.0]]);
+    k.plane(&WING, drop, [0.150, 0.030], &WINGS, |_, _, _| Limb::Still, &[[0.0, 0.0], [0.10, 0.62], [0.42, 1.0], [0.80, 0.42], [1.0, 0.0]]);
+    k.plane(&TAIL, |_| 0.0, [0.080, 0.022], &TAILS, |_, _, side| [Limb::TailLeft, Limb::TailRight][side], &[[0.0, 0.0], [0.35, 1.0], [1.0, 0.0]]);
+    k.plane(&VANE, |_| 0.0, [0.085, 0.045], &VANES, |_, _, side| [Limb::VaneLeft, Limb::VaneRight][side], &[[0.0, 0.0], [0.55, 0.85], [1.0, 1.0]]);
 }
 
 /// Two fins that turn as a whole, canted 25 degrees.
@@ -493,64 +326,21 @@ const HOOPS: [[f32; 3]; 7] =
     [[1.98, 0.030, 0.270], [2.55, 0.300, 0.640], [3.10, 0.425, 0.905], [3.70, 0.470, 1.020], [4.20, 0.450, 1.020], [4.72, 0.360, 0.945], [5.20, 0.200, 0.830]];
 
 fn canopy(k: &mut Kit) {
-    const LONG: usize = 13;
-    const ROUND: usize = 8;
-    let hoop = |n: usize| -> [f32; 3] {
-        // A curve through the hoops.
-        let t = n as f32 / LONG as f32 * 6.0;
-        let i = (t as usize).min(5);
-        let f = t - i as f32;
-        let h = |k: i32| HOOPS[(i as i32 + k).clamp(0, 6) as usize];
-        std::array::from_fn(|k| {
-            let (a, b, c, d) = (h(-1)[k], h(0)[k], h(1)[k], h(2)[k]);
-            b + 0.5 * f * (c - a + f * (2.0 * a - 5.0 * b + 4.0 * c - d + f * (3.0 * (b - c) + d - a)))
-        })
-    };
-    let bubble = |n: usize, i: usize| -> P {
-        let [back, wide, high] = hoop(n);
-        let (sin, cos) = (i as f32 / ROUND as f32 * PI).sin_cos();
-        [wide.max(0.02) * cos, AXIS + 0.20 + (high - 0.20) * sin.max(0.0).powf(0.85), NOSE - back]
-    };
-    for n in 0..LONG {
-        // Down the patch from the front to the back, and across it from sill to sill.
-        let down = [n, n + 1].map(|n| n as f32 / LONG as f32);
-        for i in 0..ROUND {
-            let across = [i as f32 / ROUND as f32, (i + 1) as f32 / ROUND as f32];
-            let (f, b) = ([bubble(n, i), bubble(n, i + 1)], [bubble(n + 1, i), bubble(n + 1, i + 1)]);
-            k.patch(within(GLASS, across, down), [f[0], b[0], b[1], f[1]], 0xFFFFFF, Part::Body, Limb::Still);
-        }
-    }
-}
-
-/// A ball, or its upper half.
-fn ball(k: &mut Kit, at: P, r: f32, on: Patch, tint: u32, whole: bool) {
-    const SIDES: usize = 8;
-    let rows = if whole { 4 } else { 2 };
-    let p = |n: usize, i: usize| -> P {
-        let (out, up) = (n as f32 / 4.0 * PI).sin_cos();
-        let (s, c) = (i as f32 / SIDES as f32 * TAU).sin_cos();
-        let out = out.max(0.02);
-        [at[0] + s * out * r, at[1] + up * r, at[2] + c * out * r]
-    };
-    for n in 0..rows {
-        for i in 0..SIDES {
-            k.patch(on, [p(n, i), p(n + 1, i), p(n + 1, i + 1), p(n, i + 1)], tint, Part::Body, Limb::Still);
-        }
-    }
+    k.bubble(&HOOPS, 0.20, [13, 8], GLASS);
 }
 
 /// The infrared eye ahead of the canopy, a little to the right; the laser's turret on the spine; and
 /// the probes that feel the air on the sides of the nose.
 fn eyes(k: &mut Kit) {
-    ball(k, [-0.19, AXIS + 0.235, NOSE - 2.00], 0.125, EYE, 0xFFFFFF, false);
-    ball(k, [0.0, AXIS + 0.850, NOSE - 5.24], 0.110, WHITE, 0xF4F4F0, false);
+    k.ball([-0.19, AXIS + 0.235, NOSE - 2.00], 0.125, EYE, 0xFFFFFF, false);
+    k.ball([0.0, AXIS + 0.850, NOSE - 5.24], 0.110, WHITE, 0xF4F4F0, false);
     for side in [1.0f32, -1.0] {
         for (up, along) in [(-0.02, 1.85), (-0.42, 1.95)] {
             let x = side * if up > -0.2 { 0.50 } else { 0.42 };
-            k.0.bar([x - side * 0.03, AXIS + up, NOSE - along], [x + side * 0.08, AXIS + up - 0.02, NOSE - along + 0.26], 0.017, 0x9CA2A8);
+            k.sheet.bar([x - side * 0.03, AXIS + up, NOSE - along], [x + side * 0.08, AXIS + up - 0.02, NOSE - along + 0.26], 0.017, 0x9CA2A8);
         }
     }
-    for q in k.0.0.iter_mut().filter(|q| q.part == Part::Gear) {
+    for q in k.sheet.0.iter_mut().filter(|q| q.part == Part::Gear) {
         q.part = Part::Body;
     }
 }
@@ -567,7 +357,6 @@ pub fn swung(limb: Limb, [pull, roll, turn]: [f32; 3]) -> Option<Swing> {
         d.map(|v| v / long)
     };
     let (axis, angle, most, about) = match limb {
-        Limb::Still => return None,
         // Each about its own axis, which is tilted out: apart they roll the jet, and in part turn it.
         Limb::NozzleLeft | Limb::NozzleRight => ([0.85, side * 0.527, 0.0], pull * 0.85 - side * roll * 0.55, 18.0, at(side * ENGINE, JET, HINGE)),
         Limb::TailLeft | Limb::TailRight => ([1.0, 0.0, 0.0], pull - side * roll, 26.0, at(side * 2.5, 0.0, 14.55)),
@@ -579,6 +368,7 @@ pub fn swung(limb: Limb, [pull, roll, turn]: [f32; 3]) -> Option<Swing> {
             let (from, to) = if side > 0.0 { (inner, outer) } else { (outer, inner) };
             (along(from, to), pull.max(-6.0) * 1.3, 24.0, inner)
         }
+        _ => return None,
     };
     Some(Swing { axis, angle: angle.clamp(-most, most), about })
 }
@@ -648,5 +438,56 @@ pub fn brakes(open: f32, time: f32) -> Vec<Quad> {
             }
         }
     }
+    s.0
+}
+
+/// Its missile about the origin, nose ahead, its motor burning: heavier than the F-22's, with a glass
+/// eye, long wings, and fins like gratings.
+pub fn missile(time: f32) -> Vec<Quad> {
+    const PAINT: u32 = 0xC3CDD2;
+    let mut s = Sheet(Vec::new());
+    model::tube(
+        &mut s,
+        &[
+            (1.93, 0.003, 0x20262B),
+            (1.92, 0.030, 0x20262B),
+            (1.86, 0.075, 0x2B343B),
+            (1.74, 0.108, 0x6F7B82),
+            (1.70, 0.114, PAINT),
+            (1.30, 0.158, PAINT),
+            (0.92, 0.162, 0xB3322C),
+            (0.84, 0.162, PAINT),
+            (0.16, 0.162, 0x93A0A7),
+            (0.12, 0.162, PAINT),
+            (-0.96, 0.162, 0x2F3438),
+            (-1.02, 0.162, PAINT),
+            (-1.52, 0.162, 0x565D62),
+            (-1.66, 0.128, 0x2A2D30),
+            (-1.66, 0.004, 0x2A2D30),
+        ],
+        Part::Body,
+    );
+    model::cross(&mut s, [0.52, -0.92, 0.16, -0.86], [0.15, 0.36], 0x9AA7AF);
+    // The gratings: a frame each, and bars across it.
+    let (z, deep, foot, out, half) = (-1.36, 0.10, 0.19, 0.55, 0.13);
+    for turn in 0..4 {
+        let (sin, cos) = ((turn as f32 + 0.5) * std::f32::consts::FRAC_PI_2).sin_cos();
+        let p = |r: f32, side: f32, z: f32| [cos * r - sin * side, sin * r + cos * side, z];
+        let mut slat = |[r0, a]: [f32; 2], [r1, b]: [f32; 2], tint| s.both([p(r0, a, z), p(r0, a, z - deep), p(r1, b, z - deep), p(r1, b, z)], tint);
+        for side in [-half, half] {
+            slat([0.10, side * 0.4], [foot, side], 0x7F8B92);
+            slat([foot, side], [out, side], 0x7F8B92);
+        }
+        for r in [foot, out] {
+            slat([r, -half], [r, half], 0x7F8B92);
+        }
+        let third = (out - foot) / 3.0;
+        for n in 0..3 {
+            let r = foot + third * n as f32;
+            slat([r, -half], [r + third, half], 0x5F6A71);
+            slat([r, half], [r + third, -half], 0x5F6A71);
+        }
+    }
+    model::motor(&mut s, -1.66, 0.125, time);
     s.0
 }

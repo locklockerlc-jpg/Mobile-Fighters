@@ -17,17 +17,26 @@ pub struct Load {
     /// How long a missile burns, and how sharply it turns, in degrees a tick.
     pub burns: u32,
     pub turns: f64,
+    /// How strong its warhead is, by the game's own measure: a stick of dynamite has 4.
+    pub power: f32,
+    /// Whether a pod under the jet goes on showing a missile, once it is on its way, what the
+    /// crosshair is on.
+    pub pod: bool,
     /// Ticks the laser that blinds missiles needs from one to the next, if there is one.
     pub laser: Option<u32>,
 }
 
 /// The F-22's: far ahead and far off.
 pub const RAPTOR: Load =
-    Load { missiles: 6, salvos: 8, sees: 200.0, finds: 0.94, keeps: 0.86, locks: [14, 14], burns: 110, turns: 13.0, laser: None };
+    Load { missiles: 6, salvos: 8, sees: 200.0, finds: 0.94, keeps: 0.86, locks: [14, 14], burns: 110, turns: 13.0, power: 8.0, pod: false, laser: None };
 /// The Su-57's: it finds a target 40 degrees off the nose, twice as wide as the F-22, and its missiles
-/// come round harder, but do not burn as long.
+/// come round harder and hit harder, but do not burn as long.
 pub const FELON: Load =
-    Load { missiles: 6, salvos: 6, sees: 220.0, finds: 0.766, keeps: 0.643, locks: [12, 26], burns: 85, turns: 18.0, laser: Some(400) };
+    Load { missiles: 6, salvos: 6, sees: 220.0, finds: 0.766, keeps: 0.643, locks: [12, 26], burns: 85, turns: 18.0, power: 9.0, pod: false, laser: Some(400) };
+
+/// The F-16's: the most, all in the open under its wings, and a pod to guide them to the ground with.
+pub const FALCON: Load =
+    Load { missiles: 8, salvos: 7, sees: 190.0, finds: 0.906, keeps: 0.80, locks: [13, 28], burns: 105, turns: 15.0, power: 7.5, pod: true, laser: None };
 
 impl Load {
     /// Ticks until something is locked, a jet of kind `on` or anything else.
@@ -43,6 +52,19 @@ impl Load {
 
 /// How near a missile gets for a hit.
 pub const NEAR: f64 = 2.6;
+/// How far off the crosshair finds a place on the ground, or a building, for one.
+pub const REACHES: f64 = 420.0;
+/// This near to that place a missile goes straight on, into whatever is there.
+const THERE: f64 = 7.0;
+/// What a missile does to someone it strikes, before its blast does the rest.
+pub const STRIKES: f32 = 60.0;
+
+/// What a warhead takes off the hull of a jet so many blocks from it, of 100: a hit is the end of
+/// it, and further out its splinters still do harm.
+pub fn harm(far: f64) -> f64 {
+    let harm = 110.0 - 11.0 * far;
+    if harm < 5.0 { 0.0 } else { harm.min(110.0) }
+}
 /// How near the laser lets one come.
 pub const DAZZLES: f64 = 70.0;
 /// Ticks after a salvo in which its flares draw missiles off.
@@ -169,9 +191,13 @@ pub fn thrust(go: [f64; 3], age: u32) -> [f64; 3] {
 /// Where the `n`th missile leaves the bay of a jet so far `above` the land, in the jet's own frame,
 /// and how it is thrown: to the sides by turns, where its pilot sees it go, and down. That much in
 /// its first tick, and less and less after. Close to the ground there is no room for that: from the
-/// wheels it goes straight out over the runway, not into it.
-pub fn thrown(n: u8, above: f64) -> ([f64; 3], [f64; 3]) {
+/// wheels it goes straight out over the runway, not into it. One without a bay lets go the missile
+/// it still has `left` and one more of from under its wing.
+pub fn thrown(craft: Craft, n: u8, left: u8, above: f64) -> ([f64; 3], [f64; 3]) {
     let room = (above / CLEAR).clamp(0.0, 1.0);
+    if let Some(at) = craft.rail(left) {
+        return (at, [at[0].signum() * 0.10, -0.24 * room, 0.0]);
+    }
     ([0.0, 0.8 - 0.6 * room, 3.0], [if n % 2 == 0 { 0.8 } else { -0.8 }, -0.42 * room, 0.0])
 }
 /// Blocks above the land from where on a missile is thrown down as far as it goes.
@@ -197,14 +223,45 @@ pub struct Dart {
     pub go: [f64; 3],
     kick: [f64; 3],
     pub age: u32,
-    mark: Option<[f64; 3]>,
-    /// The kind of jet it left.
-    craft: Craft,
+    aim: Aim,
+    /// The kind of jet it left, and which of its missiles it is.
+    pub craft: Craft,
+    pub n: u8,
+}
+
+/// What a missile is let go at.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Aim {
+    /// Nothing: straight on.
+    #[default]
+    Ahead,
+    /// What the seeker is locked on to.
+    Locked([f64; 3]),
+    /// A place on the ground, or a building.
+    Ground([f64; 3]),
+}
+
+impl Aim {
+    /// For one that is on the way from `at` by `by` to a place on the ground: where that is `now`, if
+    /// a pod shows it, or straight on when it is as good as there.
+    pub fn ground(place: [f64; 3], now: Option<[f64; 3]>, at: [f64; 3], by: [f64; 3]) -> Self {
+        let place = now.unwrap_or(place);
+        if passes(at, by, place).1 < THERE && (0..3).map(|i| (place[i] - at[i]) * by[i]).sum::<f64>() < THERE.powi(2) {
+            Self::Ahead
+        } else {
+            Self::Ground(place)
+        }
+    }
 }
 
 impl Dart {
-    pub fn new(craft: Craft, id: u32, at: [f64; 3], go: [f64; 3], kick: [f64; 3], mark: Option<[f64; 3]>) -> Self {
-        Self { id, at, go, kick, age: 0, mark, craft }
+    pub fn new(craft: Craft, n: u8, id: u32, at: [f64; 3], go: [f64; 3], kick: [f64; 3], aim: Aim) -> Self {
+        Self { id, at, go, kick, age: 0, aim, craft, n }
+    }
+
+    /// Whether the pod still shows it where to go.
+    pub fn led(&self) -> bool {
+        self.craft.frame().load.pod && matches!(self.aim, Aim::Ground(_))
     }
 
     /// Where it is so much of a tick on.
@@ -212,25 +269,31 @@ impl Dart {
         std::array::from_fn(|i| self.at[i] + (self.go[i] + self.kick[i]) * partial)
     }
 
-    /// A tick on, with what the seeker is on where it is now. False when it has got there or is
-    /// spent.
-    pub fn fly(&mut self, mark: Option<[f64; 3]>) -> bool {
-        if let (Some(m), Some(new)) = (&mut self.mark, mark)
+    /// A tick on, with what the seeker is on where it is now, and the place on the ground that the
+    /// crosshair is on. False when it has got there or is spent.
+    pub fn fly(&mut self, mark: Option<[f64; 3]>, spot: Option<[f64; 3]>) -> bool {
+        if let (Aim::Locked(m), Some(new)) = (&mut self.aim, mark)
             && (0..3).all(|i| (m[i] - new[i]).abs() < 24.0)
         {
             // Not what it was turned to since.
             *m = new;
         }
+        let load = &self.craft.frame().load;
         let next = self.after(1.0);
         let by = std::array::from_fn(|i| next[i] - self.at[i]);
-        let there = self.mark.is_some_and(|m| passes(self.at, by, m).1 < NEAR);
+        let there = matches!(self.aim, Aim::Locked(m) if passes(self.at, by, m).1 < NEAR);
+        if let Aim::Ground(place) = self.aim {
+            self.aim = Aim::ground(place, spot.filter(|_| load.pod), self.at, by);
+        }
         (self.at, self.kick) = (next, eases(self.kick));
         self.age += 1;
         self.go = thrust(self.go, self.age);
-        if let Some(m) = self.mark.filter(|_| self.age > 2) {
-            self.go = steer(self.go, std::array::from_fn(|i| m[i] - self.at[i]), self.craft.frame().load.turns);
+        if let Aim::Locked(m) | Aim::Ground(m) = self.aim
+            && self.age > 2
+        {
+            self.go = steer(self.go, std::array::from_fn(|i| m[i] - self.at[i]), load.turns);
         }
-        !there && self.age < self.craft.frame().load.burns
+        !there && self.age < load.burns
     }
 }
 
@@ -322,18 +385,18 @@ mod tests {
     #[test]
     fn the_pilots_own_missile_leaves_at_once_and_goes_where_the_seeker_says() {
         // Ahead of a jet at full speed from its first tick on.
-        let mut d = Dart::new(Craft::Raptor, 1, [0.0; 3], [0.0, 0.0, leaves(33.5)], thrown(1, 100.0).1, None);
+        let mut d = Dart::new(Craft::Raptor, 0, 1, [0.0; 3], [0.0, 0.0, leaves(33.5)], thrown(Craft::Raptor, 1, 5, 100.0).1, Aim::Ahead);
         for tick in 1..RAPTOR.burns {
-            assert!(d.fly(Some([500.0, 0.0, 0.0])), "it goes straight on without a lock");
+            assert!(d.fly(Some([500.0, 0.0, 0.0]), Some([0.0, -500.0, 0.0])), "it goes straight on without a lock");
             assert!(d.at[2] > 33.5 * f64::from(tick) && d.at[0] < 0.0);
         }
         assert!((3.0..4.5).contains(&-d.at[0]) && (-3.0..-1.0).contains(&d.at[1]), "clear of the jet and no more: {:?}", d.at);
-        assert!(!d.fly(None), "it burns out");
+        assert!(!d.fly(None, None), "it burns out");
         // After something that crosses, and not after what the seeker is turned to next.
         let mut mark = [60.0, 10.0, 160.0];
-        let mut d = Dart::new(Craft::Raptor, 2, [0.0; 3], [0.0, 0.0, leaves(3.0)], thrown(2, 100.0).1, Some(mark));
+        let mut d = Dart::new(Craft::Raptor, 0, 2, [0.0; 3], [0.0, 0.0, leaves(3.0)], thrown(Craft::Raptor, 2, 4, 100.0).1, Aim::Locked(mark));
         let mut ticks = 0;
-        while d.fly(Some(if ticks < 12 { mark } else { [-500.0, 0.0, 0.0] })) {
+        while d.fly(Some(if ticks < 12 { mark } else { [-500.0, 0.0, 0.0] }), None) {
             if ticks < 12 {
                 mark[0] += 1.0;
             }
@@ -344,15 +407,58 @@ mod tests {
 
     #[test]
     fn a_missile_never_goes_into_the_ground_it_is_fired_over() {
-        for cm in 0..1000 {
-            let above = f64::from(cm) / 100.0;
-            let (bay, kick) = thrown(0, above);
-            let mut d = Dart::new(Craft::Raptor, 1, [bay[0], above + bay[1], bay[2]], [0.0, 0.0, leaves(1.0)], kick, None);
-            while d.fly(None) {
-                assert!(d.at[1] > 0.5, "from {above} up it is {} above the ground", d.at[1]);
+        for (craft, left) in Craft::ALL.into_iter().flat_map(|c| (0..c.frame().load.missiles).map(move |n| (c, n))) {
+            for cm in 0..1000 {
+                let above = f64::from(cm) / 100.0;
+                let (bay, kick) = thrown(craft, 0, left, above);
+                let mut d = Dart::new(craft, left, 1, [bay[0], above + bay[1], bay[2]], [0.0, 0.0, leaves(1.0)], kick, Aim::Ahead);
+                while d.fly(None, None) {
+                    assert!(d.at[1] > 0.5, "{craft:?}: from {above} up it is {} above the ground", d.at[1]);
+                }
+            }
+            assert_eq!(thrown(craft, 1, left, -40.0), thrown(craft, 1, left, 0.0), "under a roof the land is above");
+        }
+        // From where it hung: both wings by turns, and the outermost are the last to go.
+        let from = |left| thrown(Craft::Falcon, 0, left, 100.0).0;
+        assert!(from(7)[0] * from(6)[0] < 0.0 && from(7)[0].abs() < 3.0 && from(0)[0].abs() > 4.0);
+    }
+
+    #[test]
+    fn a_missile_goes_where_the_crosshair_was_on_the_ground_and_the_pods_where_it_is() {
+        let ends = |craft: Craft, speed: f64, spot: fn(u32) -> [f64; 3]| {
+            let (bay, kick) = thrown(craft, 0, 3, 100.0);
+            let to = spot(0);
+            let long = to.iter().map(|v| v * v).sum::<f64>().sqrt();
+            let mut d = Dart::new(craft, 0, 1, bay, to.map(|v| v / long * leaves(speed)), kick, Aim::Ground(to));
+            for tick in 1.. {
+                let (was, on) = (d.at, d.fly(None, Some(spot(tick))));
+                let y = to[1];
+                if d.at[1] <= y {
+                    // Where it goes into the ground.
+                    let t = (was[1] - y) / (was[1] - d.at[1]);
+                    return std::array::from_fn::<f64, 3, _>(|i| was[i] + (d.at[i] - was[i]) * t);
+                }
+                assert!(on, "it is spent: {:?}", d.at);
+            }
+            unreachable!()
+        };
+        let still = |_| [10.0, -90.0, 200.0];
+        let along = |tick: u32| [10.0 + f64::from(tick.min(30)) * 1.5, -90.0, 200.0];
+        for craft in Craft::ALL {
+            for speed in [1.0, 3.4, 12.0] {
+                let hit = ends(craft, speed, still);
+                assert!((0..3).all(|i| (hit[i] - still(0)[i]).abs() < 2.5), "{craft:?} at {speed}: {hit:?}");
+                // The crosshair moves on, and only the F-16's missile goes after it.
+                let hit = ends(craft, speed.min(3.4), along);
+                assert_eq!(hit[0] > 30.0, craft.frame().load.pod, "{craft:?}: {hit:?}");
             }
         }
-        assert_eq!(thrown(1, -40.0), thrown(1, 0.0), "under a roof the land is above");
+    }
+
+    #[test]
+    fn a_hit_is_the_end_of_a_jet_and_a_near_one_is_not() {
+        assert!(harm(0.0) > 100.0 && harm(0.8) > 100.0 && (60.0..95.0).contains(&harm(NEAR)) && harm(9.0) > 0.0 && harm(12.0) == 0.0);
+        assert!(Craft::ALL.iter().all(|c| c.frame().load.power > 7.0), "more than a stick of dynamite, and more than before");
     }
 
     #[test]

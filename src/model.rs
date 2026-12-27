@@ -32,7 +32,7 @@ pub enum Part {
 }
 
 /// What a quad moves with: nothing, the nozzles, which point the thrust, the tailplanes, fins that
-/// turn as a whole, or the vanes ahead of the wings.
+/// turn as a whole, or a rudder, or the vanes ahead of the wings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Limb {
     #[default]
@@ -45,6 +45,11 @@ pub enum Limb {
     FinRight,
     VaneLeft,
     VaneRight,
+    /// The flaps behind the wings, which are ailerons too.
+    FlapLeft,
+    FlapRight,
+    /// A missile that hangs under the wing, by its number: gone when so few are left.
+    Store(u8),
 }
 
 /// How a part of the F-22 stands off its place in a pull up and a roll to the right, both in
@@ -473,9 +478,9 @@ pub fn gear(spin: f32, down: f32) -> Vec<Quad> {
     s.0
 }
 
-/// Both engines' flames, for `throttle` 0 to 1 and a clock in ticks that makes them flicker:
+/// The engines' flames, for `throttle` 0 to 1 and a clock in ticks that makes them flicker:
 /// short in dry power, long and white at the root with the afterburner. Empty at idle.
-pub fn flames(look: &Look, thrust: [Thrust; 2], throttle: f32, burner: bool, time: f32) -> Vec<Quad> {
+pub fn flames(look: &Look, thrust: [Option<Thrust>; 2], throttle: f32, burner: bool, time: f32) -> Vec<Quad> {
     let mut s = Sheet(Vec::new());
     if throttle < 0.03 {
         return s.0;
@@ -489,7 +494,7 @@ pub fn flames(look: &Look, thrust: [Thrust; 2], throttle: f32, burner: bool, tim
     const ROUND: [f32; 6] = [0.92, 1.0, 0.86, 0.60, 0.30, 0.04];
     let [broad, flat] = look.flame.map(|v| v as f32);
     let high = 0.30 * broad * (0.16 / 0.30 + (1.0 - 0.16 / 0.30) * (flat - 0.62) / 0.38);
-    for t in thrust {
+    for t in thrust.into_iter().flatten() {
         let [root, back, up] = [t.root, t.back, t.up].map(|v| v.map(|v| v as f32));
         let x = root[0];
         let beat = 1.0 + 0.07 * (time * 2.7 + x * 5.0).sin() + 0.05 * (time * 5.3 + x).sin();
@@ -544,37 +549,70 @@ pub fn burst(balls: &[super::effects::Ball]) -> Vec<Quad> {
     s.0
 }
 
-/// A missile about the origin, nose ahead, its motor burning.
-pub fn missile(time: f32) -> Vec<Quad> {
-    let mut s = Sheet(Vec::new());
-    let ring = |z: f32, r: f32| -> [P; 6] {
+/// A round body along the way it flies, from the nose back: how far ahead of the middle each ring
+/// is, its radius, and the colour from there to the next.
+pub fn tube(s: &mut Sheet, rings: &[(f32, f32, u32)], part: Part) {
+    const SIDES: usize = 10;
+    let ring = |z: f32, r: f32| -> [P; SIDES] {
         std::array::from_fn(|i| {
-            let (sin, cos) = (i as f32 * std::f32::consts::TAU / 6.0).sin_cos();
+            let (sin, cos) = (i as f32 * std::f32::consts::TAU / SIDES as f32).sin_cos();
             [cos * r, sin * r, z]
         })
     };
+    for w in rings.windows(2) {
+        let (f, b) = (ring(w[0].0, w[0].1), ring(w[1].0, w[1].1));
+        for i in 0..SIDES {
+            let j = (i + 1) % SIDES;
+            s.quad(WHITE, [f[i], b[i], b[j], f[j]], w[0].2, part);
+        }
+    }
+}
+
+/// Four fins about it, crossed aslant: where each begins and ends at the body, where at its tip, and
+/// how far in and out it reaches.
+pub fn cross(s: &mut Sheet, [front, back, tip, end]: [f32; 4], [foot, out]: [f32; 2], tint: u32) {
+    for turn in 0..4 {
+        let (sin, cos) = ((turn as f32 + 0.5) * std::f32::consts::FRAC_PI_2).sin_cos();
+        let p = |r: f32, z: f32| [cos * r, sin * r, z];
+        s.both([p(out, tip), p(foot, front), p(foot, back), p(out, end)], tint);
+    }
+}
+
+/// The fire behind a missile whose motor ends at `z` and is so wide there.
+pub fn motor(s: &mut Sheet, z: f32, r: f32, time: f32) {
     let beat = 1.0 + 0.2 * (time * 3.1).sin();
-    let parts = [
-        (1.75, 0.02, 1.35, 0.13, 0x3A3F45, Part::Body),
-        (1.35, 0.13, -1.45, 0.13, 0xE8EBEE, Part::Body),
-        (-1.45, 0.11, -2.3, 0.16 * beat, 0xFFF2B8, Part::Flame),
-        (-2.3, 0.16 * beat, -3.6 * beat, 0.02, 0xFF8E24, Part::Flame),
-    ];
-    for (z0, r0, z1, r1, tint, part) in parts {
-        let (f, b) = (ring(z0, r0), ring(z1, r1));
-        for i in 0..6 {
-            let j = (i + 1) % 6;
-            s.quad(WHITE, [f[i], b[i], b[j], f[j]], tint, part);
-        }
-    }
-    for (out, z) in [(0.46, [-0.95, -1.45]), (0.34, [0.75, 0.42])] {
-        for m in [1.0f32, -1.0] {
-            for across in [true, false] {
-                let p = |r: f32, z: f32| if across { [r * m, 0.0, z] } else { [0.0, r * m, z] };
-                s.both([p(0.1, z[0]), p(out, z[1] + 0.1), p(out, z[1]), p(0.1, z[1])], 0xB9C0C7);
-            }
-        }
-    }
+    tube(s, &[(z, r * 0.9, 0xFFFBE8), (z - 0.55 * beat, r * 0.62, 0xFFFBE8), (z - 1.5 * beat, 0.01, 0xFFFBE8)], Part::Flame);
+    tube(s, &[(z, r, 0xFFE08A), (z - 0.7, r * 1.5 * beat, 0xFFA63C), (z - 1.7 * beat, r * 1.15, 0xFF7A1E), (z - 3.0 * beat, 0.02, 0xFF7A1E)], Part::Flame);
+}
+
+/// The F-22's missile about the origin, nose ahead, its motor burning: slim enough for its bay, with
+/// a yellow band for the live warhead and a brown one for the motor.
+pub fn missile(time: f32) -> Vec<Quad> {
+    const GREY: u32 = 0xD5D9DC;
+    let mut s = Sheet(Vec::new());
+    tube(
+        &mut s,
+        &[
+            (1.86, 0.012, 0xF1EFE6),
+            (1.74, 0.052, 0xF1EFE6),
+            (1.52, 0.096, 0xF1EFE6),
+            (1.24, 0.128, 0x8F979D),
+            (1.20, 0.130, GREY),
+            (0.86, 0.130, 0xE2B52C),
+            (0.79, 0.130, GREY),
+            (0.10, 0.130, 0x9FA6AB),
+            (0.07, 0.130, GREY),
+            (-0.42, 0.130, 0x8A5A32),
+            (-0.49, 0.130, GREY),
+            (-1.40, 0.130, 0x55595D),
+            (-1.52, 0.104, 0x2C2F32),
+            (-1.52, 0.004, 0x2C2F32),
+        ],
+        Part::Body,
+    );
+    cross(&mut s, [0.30, -0.44, -0.22, -0.44], [0.12, 0.40], 0xB4BBC1);
+    cross(&mut s, [-0.96, -1.42, -1.20, -1.42], [0.12, 0.43], 0xB4BBC1);
+    motor(&mut s, -1.52, 0.10, time);
     s.0
 }
 
@@ -622,7 +660,7 @@ mod tests {
 
     #[test]
     fn every_quad_is_finite_on_the_sheet_and_not_empty() {
-        for (craft, most) in [(Craft::Raptor, 1100), (Craft::Felon, 2300)] {
+        for (craft, most) in [(Craft::Raptor, 1100), (Craft::Felon, 2300), (Craft::Falcon, 2500)] {
             let mut jet = craft.shape().to_vec();
             jet.extend(craft.gear(0.7, 1.0));
             println!("{craft:?}: {} quads with the gear down", jet.len());
@@ -658,7 +696,8 @@ mod tests {
             for q in &lit {
                 let n = normal(q);
                 let c: P = std::array::from_fn(|i| q.corners.iter().map(|p| p[i]).sum::<f32>() / 4.0);
-                let [x, y, _] = craft.frame().look.nozzles[usize::from(c[0] < 0.0)].map(|v| v as f32);
+                let ends = craft.frame().look.nozzles;
+                let [x, y, _] = ends[usize::from(c[0] < 0.0).min(ends.len() - 1)].map(|v| v as f32);
                 assert!(n[0] * (c[0] - x) + n[1] * (c[1] - y) > 0.0, "{q:?}");
             }
         }
@@ -746,6 +785,10 @@ mod tests {
             all.extend(super::super::su57::brakes(1.0, 3.0));
         }
         all.extend(flames(&craft.frame().look, craft.thrust(way), 1.0, std::env::var("MF_DRY").is_err(), 3.0));
+        // One of its missiles, and nothing else: MF_MISSILE=0 the last to go.
+        if let Ok(n) = std::env::var("MF_MISSILE") {
+            all = craft.missile(n.parse().unwrap(), 3.0);
+        }
         let text: String = all
             .iter()
             .map(|q| {

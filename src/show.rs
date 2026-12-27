@@ -30,8 +30,8 @@ pub struct Seen {
     pub firing: bool,
     pub smoke: Option<u32>,
     pub damage: f32,
-    /// How its nozzles stand, left and right.
-    pub thrust: [Thrust; 2],
+    /// How its nozzles stand, left and right, or its only one.
+    pub thrust: [Option<Thrust>; 2],
     /// What its laser is on, and how much of that is left to see, 1 to 0.
     pub beam: Option<(P, f32)>,
     /// The ground under it, and whether that is water.
@@ -55,8 +55,9 @@ impl Seen {
     }
     /// What draws lines behind it: left tip, right tip, left engine, right engine.
     fn ends(&self) -> [P; 4] {
-        let Look { tip: [x, y, z], nozzles: [left, right], .. } = *self.look();
-        [[x, y, z], [-x, y, z], left, right].map(|p| self.on(p))
+        let Look { tip: [x, y, z], nozzles, .. } = *self.look();
+        // The only one is on both sides.
+        [[x, y, z], [-x, y, z], nozzles[0], nozzles[nozzles.len() - 1]].map(|p| self.on(p))
     }
 }
 
@@ -302,11 +303,26 @@ impl Show {
         }
     }
 
+    /// What is left of walls and earth rolls out over the ground and hangs there: so `much`, 0 to 1.
+    pub fn dust(&mut self, at: P, much: f32) {
+        let (time, much) = (self.time, f64::from(much.clamp(0.0, 1.0)));
+        for n in 0..(much * 20.0).ceil() as u32 {
+            let turn = self.roll() * std::f64::consts::TAU;
+            let out = (0.25 + self.roll() * 0.75) * (0.5 + 0.7 * much);
+            let go = [turn.cos() * out, 0.05 + self.roll() * 0.30 * much, turn.sin() * out];
+            let at = add(at, [self.within(2.0), self.within(1.2), self.within(2.0)], 1.0);
+            let shade = 0.46 + self.roll() as f32 * 0.16;
+            let p = Puff { kind: Kind::Puff, at, go, drag: 0.11, rise: 0.002, born: time + f64::from(n % 4), life: 60.0 + self.roll() * 50.0, size: [1.6, (5.0 + self.roll() * 3.5) * (0.6 + 0.4 * much)], tint: [shade, shade * 0.93, shade * 0.83, 0.62], seed: (self.roll() * 64.0) as u32, spin: self.roll() as f32 * 6.0 };
+            self.puff(p);
+        }
+    }
+
     /// A jet, or a missile, goes up: `size` 1 is a jet.
     pub fn blast(&mut self, at: P, go: P, size: f64) {
         let time = self.time;
         let carried = go.map(|v| (v * 0.12).clamp(-1.2, 1.2));
-        let more = if size > 0.8 { 1.0 } else { 0.35 };
+        // A missile's is a small one, as long as it takes nothing along.
+        let more = if size > 0.8 { 1.0 } else { (size * 0.9).clamp(0.35, 0.6) };
         let many = |n: f64| (n * more).ceil() as u32;
         self.puff(Puff { kind: Kind::Glow, at: add(at, [0.0, 2.0, 0.0], size), go: [0.0; 3], drag: 0.0, rise: 0.0, born: time, life: 9.0, size: [30.0 * size, 20.0 * size], tint: [1.0, 0.86, 0.60, 1.0], seed: 0, spin: 0.0 });
         self.puff(Puff { kind: Kind::Spark, at: add(at, [0.0, 2.0, 0.0], size), go: [0.0; 3], drag: 0.0, rise: 0.0, born: time, life: 5.0, size: [26.0 * size, 44.0 * size], tint: [1.0, 0.95, 0.85, 1.0], seed: 0, spin: 0.35 });
@@ -421,7 +437,9 @@ impl Show {
             }));
         }
         if w.knots.iter().any(|k| k.trail > 0.01) {
-            for engine in 2..4 {
+            // One engine leaves one.
+            let engines = if w.knots.back().is_some_and(|k| k.at[2] == k.at[3]) { 1 } else { 2 };
+            for engine in 2..2 + engines {
                 b.band(engine as u32, knots().map(|k| {
                     let age = ((time - k.born) / TRAIL).min(1.0);
                     let comes = smooth(time - k.born, 0.6, 3.0);
@@ -484,7 +502,7 @@ fn flames(b: &mut Brush, j: &Seen, time: f64) {
     let [broad, flat] = j.look().flame;
     let fast = (j.speed() / 20.0).min(1.0);
     let strong = if j.burner { 1.0 } else { 0.22 + 0.45 * j.throttle };
-    for (n, t) in j.thrust.into_iter().enumerate() {
+    for (n, t) in j.thrust.into_iter().flatten().enumerate() {
         let seed = j.id.wrapping_mul(2) + n as u32;
         let (x, root, back, up) = (t.root[0], j.on(t.root), j.way(t.back), j.way(t.up));
         let beat = 1.0 + 0.045 * (time * 2.9 + x * 9.0).sin() + 0.035 * (time * 6.7 + x * 3.0).sin();

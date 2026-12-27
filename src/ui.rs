@@ -420,6 +420,20 @@ pub fn target(out: &mut Vec<Shape>, at: [f32; 2], half: f32, lock: f32, time: f3
     }
 }
 
+/// The place on the ground a missile goes for: open corners about it, of another colour while one is
+/// `led` there.
+pub fn ground(out: &mut Vec<Shape>, at: [f32; 2], half: f32, led: bool) {
+    let color = if led { AMBER } else { GREEN };
+    let mut p = Pen { out, at, half, fade: 0.9 };
+    let tips = [[0.0, -1.0], [1.0, 0.0], [0.0, 1.0], [-1.0, 0.0f32]];
+    for i in 0..4 {
+        let (a, b, c) = (tips[(i + 3) % 4], tips[i], tips[(i + 1) % 4]);
+        for to in [a, c] {
+            p.line(b, [b[0] + (to[0] - b[0]) * 0.3, b[1] + (to[1] - b[1]) * 0.3], 0.11, color);
+        }
+    }
+}
+
 /// Where the nose points.
 pub fn nose(out: &mut Vec<Shape>, at: [f32; 2], half: f32) {
     let mut p = Pen { out, at, half, fade: 0.9 };

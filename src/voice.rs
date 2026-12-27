@@ -142,6 +142,8 @@ pub struct Seen {
     pub mach: f32,
     /// A missile has just left for what the seeker had hold of.
     pub launched: bool,
+    /// One has just left for the ground.
+    pub strikes: bool,
 }
 
 /// The jet's voice and its pilot's, which say one thing at a time, the most pressing first.
@@ -191,6 +193,9 @@ impl Crew {
         if now.launched && self.may(1) {
             return self.say("voice_fox_two", 20, 1);
         }
+        if now.strikes && self.may(1) {
+            return self.say("voice_rifle", 16, 1);
+        }
         if self.due > 0 {
             self.due -= 1;
             if self.due == 0 && self.may(0) {
@@ -217,7 +222,7 @@ impl Crew {
 
 /// Sounds of the pilot's own that happen once. They are heard in the jet, however fast it goes:
 /// played at a place in the world, they would be left behind in it.
-pub const CUES: [&str; 23] = [
+pub const CUES: [&str; 24] = [
     "engine_start",
     "afterburner_ignite",
     "landing_gear",
@@ -239,6 +244,7 @@ pub const CUES: [&str; 23] = [
     "voice_mach_1",
     "voice_mach_2",
     "voice_fox_two",
+    "voice_rifle",
     "voice_splash",
     "parachute_open",
 ];
@@ -320,6 +326,7 @@ mod tests {
         let shot = c.tick(Seen { launched: true, ..Seen::default() });
         assert!(shot == Some("voice_fox_two") && !c.takes(), "it does not talk over itself");
         assert!(run(&mut c, Seen::default(), 30).is_empty() && c.takes());
+        assert_eq!(run(&mut Crew::default(), Seen { strikes: true, ..Seen::default() }, 1), [(0, "voice_rifle")]);
     }
 
     #[test]

@@ -93,6 +93,26 @@ const HEAVY: Tuning = Tuning {
     name: "REALISTIC", dry: 2.1, burner: 3.8, high: Some([19.4, 29.65]), takeoff: 0.95, stall: 0.55, accel: 0.021, gravity: 0.028,
     bleed: 0.0027, turn: 10.5, corner: 2.2, roll: 27.0, least: 3.0, radar: false, shown: 72.0, loose: LOOSE, chutes: CHUTES,
 };
+
+/// The F-16's. The lightest: it gains speed the soonest and rolls the quickest, and with the burner
+/// it goes 2,120 km/h at the most, 589 blocks a second. Without it, it is the slowest of the three up
+/// high, with its one engine. It turns harder than the F-22 while it is slow, and loses less by it.
+pub const FALCON: [Tuning; 4] = [
+    Tuning {
+        name: "SLOW", dry: 0.88, burner: 1.3, high: None, takeoff: 0.48, stall: 0.32, accel: 0.024, gravity: 0.006,
+        bleed: 0.0, turn: 11.0, corner: 9.0, roll: 36.0, least: 0.7, radar: false, shown: 72.0, loose: None, chutes: None,
+    },
+    Tuning {
+        name: "FAST", dry: 2.3, burner: 3.5, high: None, takeoff: 0.85, stall: 0.55, accel: 0.034, gravity: 0.015,
+        bleed: 0.0, turn: 11.0, corner: 9.0, roll: 38.0, least: 0.7, radar: false, shown: 72.0, loose: None, chutes: None,
+    },
+    LIGHT,
+    Tuning { name: "REALISTIC + RADAR", least: 1.6, radar: true, ..LIGHT },
+];
+const LIGHT: Tuning = Tuning {
+    name: "REALISTIC", dry: 2.05, burner: 3.9, high: Some([14.0, 29.45]), takeoff: 1.0, stall: 0.68, accel: 0.026, gravity: 0.028,
+    bleed: 0.0017, turn: 9.2, corner: 2.4, roll: 34.0, least: 3.2, radar: false, shown: 72.0, loose: None, chutes: None,
+};
 const LOOSE: Option<Loose> = Some(Loose { turn: 17.0, grip: 0.02, drag: 0.05 });
 const CHUTES: Option<f64> = Some(0.03);
 /// Degrees the nose has to have come round in the last third of a second for the jet to begin to let

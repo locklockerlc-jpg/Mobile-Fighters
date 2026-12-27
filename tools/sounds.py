@@ -328,9 +328,28 @@ def master(x, push):
     return drive(x / np.abs(x).max(), push)
 
 
+def fade(s, begins=0.45):
+    """All of it at first, and then less and less."""
+    return np.clip((1 - t(s) / s) / (1 - begins), 0, 1) ** 1.5
+
+
+def slide(s):
+    """Stones that go over each other: low thuds, thick at first, on a rumble."""
+    n = int(R * s)
+    x = band(s, 34, 420, 0.9) * 0.55
+    for _ in range(int(s * 26)):
+        i = int(rng.random() ** 1.5 * n * 0.86)
+        hit = boom(0.5, 60 + 90 * rng.random(), 9 + 8 * rng.random()) * (0.25 + 0.75 * rng.random())
+        hit = hit[: n - i]
+        x[i : i + len(hit)] += hit
+    x += band(s, 300, 2600, 0.7) * 0.22
+    return hush(x * fade(s), 0.12, 0.2)
+
+
 # How hard each is pressed; the rest are clear as they are.
 PUSH = {"afterburner_ignite": 2.4, "cannon_impact": 2.5, "impact": 3.0, "missile_launch": 3.0, "flare_dispense": 2.5, "ejection_seat_fire": 3.0,
-        "sonic_boom": 2.6, "catastrophic_explosion": 4.0, "explosion_far": 3.5, "landing_gear": 2.0, "weapon_bay_open": 2.0, "parachute_open": 2.0, "touchdown": 1.6}
+        "sonic_boom": 2.6, "catastrophic_explosion": 4.0, "explosion_far": 3.5, "landing_gear": 2.0, "weapon_bay_open": 2.0, "parachute_open": 2.0, "touchdown": 1.6,
+        "missile_hit": 3.8, "collapse": 2.8}
 rise = np.linspace(0, 1, int(R * 3.2))
 whoops = hush(tone(0.30, 420, 1050) + 0.3 * tone(0.30, 840, 2100), 0.01, 0.03) * 0.55
 chirp = lambda s, f: (tones(s, [(f, 1.0), (f * 1.52, 0.6), (f * 2.1, 0.35)], 0.0009)[: int(R * s)] * 0.5 + band(s, 900, 4200, 0.3)) * fall(s, 16, 0.006)
@@ -378,6 +397,12 @@ SOUNDS = {
     "voice_mach_2": (say("Mach two."), 16),
     "voice_fox_two": (say("Fox two!", radio=True), 16),
     "voice_splash": (say("Splash one!", radio=True), 16),
+    # A missile goes off: a hard crack, the thump of it in the ground, and what it throws up. Then a
+    # building comes down: it groans, and a long slide of stones goes over into dust.
+    "missile_hit": (verb(at(3.2, (0, shock(0.35, 0.006) * 1.1), (0.004, boom(2.8, 58, 2.6)), (0.09, boom(1.6, 92, 4.5) * 0.6)) + 0.45 * debris(3.2, 0.20, 70), 2.2, 0.34, 70, 2200, 0.08), 20),
+    "collapse": (verb(slide(4.6) + 0.55 * debris(4.6, 0.10, 210) * fade(4.6), 1.6, 0.26, 60, 1800), 20),
+    # For one that is let go at the ground.
+    "voice_rifle": (say("Rifle!", radio=True), 16),
 }
 (OUT / "sounds").mkdir(parents=True, exist_ok=True)
 index = {}

@@ -114,6 +114,18 @@ pub fn fireball(seed: u32, age: u32, go: P, size: f64) -> Vec<Spark> {
     out
 }
 
+/// Dust that rolls out from a building coming down, so `much` of it, 0 to 1.
+pub fn dust(at: P, much: f32) -> Vec<Spark> {
+    let mut d = Dice(at.iter().fold(0, |h, v| h ^ v.to_bits().rotate_left(17)));
+    (0..(much.clamp(0.0, 1.0) * 14.0).ceil() as u32)
+        .map(|_| Spark {
+            puff: Puff::Smoke,
+            at: [d.within(3.0), d.within(1.5), d.within(3.0)],
+            go: [d.within(0.25), 0.03 + d.roll() * 0.08, d.within(0.25)],
+        })
+        .collect()
+}
+
 /// A ball of fire or smoke, or a piece of the jet.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ball {

@@ -3,6 +3,7 @@
 
 use super::{
     arms::{self, Load},
+    f16,
     hitbox::{self, AXIS, P},
     model::{self, Limb, Quad},
     rules::{self, Tuning},
@@ -17,6 +18,8 @@ pub enum Craft {
     Raptor,
     /// The Su-57: slower, but it turns on the spot, sees to the side, and blinds missiles.
     Felon,
+    /// The F-16: small, with one engine. The quickest to roll, and it carries the most.
+    Falcon,
 }
 
 /// What is particular to one kind.
@@ -43,6 +46,9 @@ pub struct Frame {
     pub deep: [f32; 2],
     shape: fn() -> Vec<Quad>,
     gear: fn(f32, f32) -> Vec<Quad>,
+    /// One of its missiles in flight, and where one that hangs in the open leaves it.
+    missile: fn(u8, f32) -> Vec<Quad>,
+    rail: fn(u8) -> Option<P>,
     swing: fn(Limb, [f32; 3]) -> Option<Swing>,
 }
 
@@ -58,8 +64,9 @@ pub struct Gun {
 
 /// Where on the jet its effects are.
 pub struct Look {
-    /// The ends of the nozzles, left and right, and how far ahead of the middle they swing.
-    pub nozzles: [P; 2],
+    /// The ends of the nozzles, left and right, or of the only one, and how far ahead of the middle
+    /// they swing.
+    pub nozzles: &'static [P],
     pub hinge: f64,
     /// How wide their flames are, and how high for that where they come out.
     pub flame: [f64; 2],
@@ -109,12 +116,13 @@ pub struct Thrust {
 }
 
 impl Craft {
-    pub const ALL: [Self; 2] = [Self::Raptor, Self::Felon];
+    pub const ALL: [Self; 3] = [Self::Raptor, Self::Felon, Self::Falcon];
 
     pub fn frame(self) -> &'static Frame {
         match self {
             Self::Raptor => &RAPTOR,
             Self::Felon => &FELON,
+            Self::Falcon => &FALCON,
         }
     }
 
@@ -134,21 +142,31 @@ impl Craft {
         (self.frame().gear)(spin, down)
     }
 
+    /// The `n`th of its missiles about its own middle, nose ahead, its motor burning.
+    pub fn missile(self, n: u8, time: f32) -> Vec<Quad> {
+        (self.frame().missile)(n, time)
+    }
+
+    /// Where that one hangs, on a jet that has them in the open. The last goes first.
+    pub fn rail(self, n: u8) -> Option<P> {
+        (self.frame().rail)(n)
+    }
+
     /// How a part of it stands in a pull up, a roll to the right and a turn of the nose to the left.
     pub fn swung(self, limb: Limb, way: [f32; 3]) -> Option<Swing> {
         (self.frame().swing)(limb, way)
     }
 
-    /// How its two nozzles stand then.
-    pub fn thrust(self, way: [f32; 3]) -> [Thrust; 2] {
+    /// How its nozzles stand then: two, or one.
+    pub fn thrust(self, way: [f32; 3]) -> [Option<Thrust>; 2] {
         let look = &self.frame().look;
         std::array::from_fn(|n| {
-            let end = look.nozzles[n];
+            let end = look.nozzles.get(n)?;
             let still = Swing { axis: [1.0, 0.0, 0.0], angle: 0.0, about: [0.0; 3] };
             let s = self.swung([Limb::NozzleLeft, Limb::NozzleRight][n], way).unwrap_or(still);
             let hinge = [end[0], end[1], look.hinge];
             let off = s.turned(std::array::from_fn(|i| end[i] - hinge[i]));
-            Thrust { root: std::array::from_fn(|i| hinge[i] + off[i]), back: s.turned([0.0, 0.0, -1.0]), up: s.turned([0.0, 1.0, 0.0]) }
+            Some(Thrust { root: std::array::from_fn(|i| hinge[i] + off[i]), back: s.turned([0.0, 0.0, -1.0]), up: s.turned([0.0, 1.0, 0.0]) })
         })
     }
 }
@@ -167,7 +185,7 @@ static RAPTOR: Frame = Frame {
     load: arms::RAPTOR,
     gun: Gun { range: 160.0, harm: 7.0, every: 2, muzzle: [9.5, 1.75] },
     look: Look {
-        nozzles: [[0.5, AXIS, -5.28], [-0.5, AXIS, -5.28]],
+        nozzles: &[[0.5, AXIS, -5.28], [-0.5, AXIS, -5.28]],
         hinge: -4.58,
         flame: [1.0, 0.62],
         tip: [5.7, AXIS - 0.13, -2.1],
@@ -184,6 +202,8 @@ static RAPTOR: Frame = Frame {
     deep: [1.0, 1.0],
     shape: model::jet,
     gear: model::gear,
+    missile: |_, time| model::missile(time),
+    rail: |_| None,
     swing: model::swung,
 };
 
@@ -202,7 +222,7 @@ static FELON: Frame = Frame {
     // Fewer rounds, but of 30 millimetres.
     gun: Gun { range: 180.0, harm: 16.0, every: 4, muzzle: [9.9, 1.75] },
     look: Look {
-        nozzles: [[1.16, AXIS - 0.03, -6.13], [-1.16, AXIS - 0.03, -6.13]],
+        nozzles: &[[1.16, AXIS - 0.03, -6.13], [-1.16, AXIS - 0.03, -6.13]],
         hinge: -4.9,
         // Round, where the F-22's are flat.
         flame: [1.12, 1.0],
@@ -219,7 +239,46 @@ static FELON: Frame = Frame {
     deep: [0.88, 0.72],
     shape: su57::jet,
     gear: su57::gear,
+    missile: |_, time| su57::missile(time),
+    rail: |_| None,
     swing: su57::swung,
+};
+
+static FALCON: Frame = Frame {
+    name: "F-16 FALCON",
+    key: "f16",
+    id: "mobile_fighters:f16",
+    texture: "mobile_fighters:entity/f16",
+    seat: [0.80, 3.55],
+    tyre: f16::TYRE,
+    boxes: &f16::BOXES,
+    probes: &f16::PROBES,
+    feels: [[0.0, 1.6, 6.4], [0.0, 0.85, 0.0], [3.8, 1.7, -1.0], [-3.8, 1.7, -1.0]],
+    modes: &rules::FALCON,
+    load: arms::FALCON,
+    // The same cannon as the F-22's.
+    gun: Gun { range: 160.0, harm: 7.0, every: 2, muzzle: [7.7, 1.75] },
+    look: Look {
+        nozzles: &[[0.0, AXIS - 0.05, -5.05]],
+        hinge: -4.4,
+        flame: [1.20, 1.0],
+        tip: [4.04, AXIS, -2.35],
+        // On the left, over the strake behind the cockpit.
+        gun: [0.62, AXIS + 0.22, 2.9],
+        tracer: [0.8, 0.11],
+        lamps: [[4.10, AXIS + 0.05, -1.5], [0.12, AXIS + 2.70, -4.9]],
+        wheels: [1.03, 0.2, -0.44],
+        mist: [[1.7, 0.2, 1.3, 1.9], [2.9, -1.0, 1.2, 1.3]],
+        shadow: [[0.6, 1.1, 6.4], [-0.9, 4.1, 1.9], [-4.1, 2.4, 1.1]],
+        hurt: [0.0, AXIS + 0.45, -3.2],
+        laser: None,
+    },
+    deep: [1.07, 1.0],
+    shape: f16::jet,
+    gear: f16::gear,
+    missile: f16::missile,
+    rail: f16::rail,
+    swing: f16::swung,
 };
 
 #[cfg(test)]
@@ -250,16 +309,19 @@ mod tests {
     fn the_nozzles_blow_back_and_up_in_a_pull() {
         for c in Craft::ALL {
             let still = c.thrust([0.0; 3]);
-            for (n, t) in still.iter().enumerate() {
+            assert_eq!(still.iter().flatten().count(), c.frame().look.nozzles.len());
+            for (n, t) in still.iter().flatten().enumerate() {
                 assert_eq!(t.back, [0.0, 0.0, -1.0]);
                 assert!((0..3).all(|i| (t.root[i] - c.frame().look.nozzles[n][i]).abs() < 1e-9));
             }
             let up = c.thrust([15.0, 0.0, 0.0]);
-            assert!(up.iter().all(|t| t.back[1] > 0.1 && t.root[1] > still[0].root[1]), "{up:?}");
+            // The F-16's stands still.
+            let turns = c != Craft::Falcon;
+            assert!(up.iter().flatten().zip(still.iter().flatten()).all(|(u, s)| (u.back[1] > 0.1 && u.root[1] > s.root[1]) == turns), "{up:?}");
         }
         // Only the Su-57's go apart in a roll.
         let apart = |c: Craft| {
-            let [l, r] = c.thrust([0.0, 15.0, 0.0]);
+            let [l, r] = c.thrust([0.0, 15.0, 0.0]).map(Option::unwrap);
             (l.back[1] - r.back[1]).abs()
         };
         assert!(apart(Craft::Raptor) < 1e-6 && apart(Craft::Felon) > 0.1);

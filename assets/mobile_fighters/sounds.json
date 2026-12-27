@@ -340,5 +340,32 @@
         "attenuation_distance": 16
       }
     ]
+  },
+  "missile_hit": {
+    "subtitle": "subtitles.mobile_fighters.missile_hit",
+    "sounds": [
+      {
+        "name": "mobile_fighters:missile_hit",
+        "attenuation_distance": 20
+      }
+    ]
+  },
+  "collapse": {
+    "subtitle": "subtitles.mobile_fighters.collapse",
+    "sounds": [
+      {
+        "name": "mobile_fighters:collapse",
+        "attenuation_distance": 20
+      }
+    ]
+  },
+  "voice_rifle": {
+    "subtitle": "subtitles.mobile_fighters.voice_rifle",
+    "sounds": [
+      {
+        "name": "mobile_fighters:voice_rifle",
+        "attenuation_distance": 16
+      }
+    ]
   }
 }

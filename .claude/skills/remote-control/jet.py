@@ -33,6 +33,7 @@ WORLD = "jettest"
 JETS = {
     "f22": ("mobile_fighters:fighter", {"slow": 26, "fast": 72, "realistic": 670, "radar": 670}),
     "su57": ("mobile_fighters:su57", {"slow": 25, "fast": 68, "realistic": 593, "radar": 593}),
+    "f16": ("mobile_fighters:f16", {"slow": 26, "fast": 70, "realistic": 589, "radar": 589}),
 }
 JET, SPEEDS = JETS[os.environ.get("MF_JET", "f22")]
 RELEASES = "https://github.com/sunrise-org/sunrise/releases/download"
@@ -436,6 +437,19 @@ class Field:
     def left(self, z, block="minecraft:oak_planks", high=15):
         """How many of them still stand. They become birch, so ask once."""
         return self.g.cheat(f"fill {self.box(0, high, z, z + 2)} minecraft:birch_planks replace {block}")
+
+    def house(self, z, wide=5, high=6, block="minecraft:stone_bricks"):
+        """A hollow one with a floor every six blocks: how many blocks it has."""
+        a, b, up = self.x - wide, self.x + wide, self.HIGH
+        whole = self.g.cheat(f"fill {a} {up} {z} {b} {up + high} {z + 2 * wide} {block} hollow")
+        for y in range(up + 6, up + high, 6):
+            whole += self.g.cheat(f"fill {a + 1} {y} {z + 1} {b - 1} {y} {z + 2 * wide - 1} {block}")
+        return whole
+
+    def rubble(self, z, wide=5, high=6, low=0, block="minecraft:stone_bricks"):
+        """How many of its blocks still stand, `low` blocks up and more. Ask once."""
+        a, b, up = self.x - wide, self.x + wide, self.HIGH
+        return self.g.cheat(f"fill {a} {up + low} {z} {b} {up + high} {z + 2 * wide} minecraft:birch_planks replace {block}")
 
     def holes(self):
         """How many blocks the runway has lost."""
@@ -841,6 +855,40 @@ def test_missile_on_ground(game, field):
     game.do("key s down")
     game.wait(30)
     yield (holes := field.holes()) == 0, f"the runway under the jet loses {holes} blocks"
+
+
+def shot_from_the_roll(game):
+    """One missile at what stands on the runway, and time for it to come down."""
+    pilot = Pilot(game)
+    hits = game.heard("missile_hit")
+    pilot.key("w", 14)
+    game.do("mouse right click")
+    game.do("key s down")
+    game.wait(100)
+    game.do("key s up")
+    return game.heard("missile_hit") - hits
+
+
+def test_house(game, field):
+    "one missile brings down a house of stone"
+    field.jet()
+    whole = field.house(90)
+    hits = shot_from_the_roll(game)
+    say("   ", game.shot("test-house"))
+    yield hits == 1, f"goes off {hits} times"
+    left = field.rubble(90)
+    yield left < whole * 0.3, f"{left} of the house's {whole} blocks still stand"
+    yield (holes := field.holes()) < 90, f"the crater is {holes} blocks of the runway"
+
+
+def test_tower(game, field):
+    "a tower that is hit at its foot comes down, all of it"
+    field.jet()
+    whole = field.house(90, 3, 30)
+    shot_from_the_roll(game)
+    say("   ", game.shot("test-tower"))
+    left = field.rubble(90, 3, 30, 4)
+    yield left < whole * 0.05, f"{left} of the tower's {whole} blocks still hang in the air"
 
 
 def test_griefing(game, field):

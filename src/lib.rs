@@ -11,8 +11,10 @@ mod colors;
 mod craft;
 mod desk;
 mod effects;
+mod f16;
 mod feel;
 mod hitbox;
+mod kit;
 mod land;
 mod looks;
 mod model;
@@ -21,10 +23,12 @@ mod radar;
 mod rules;
 mod seen;
 mod show;
+mod strike;
 mod su57;
 mod turn;
 mod ui;
 mod voice;
+mod warhead;
 
 use craft::Craft;
 use mod_api::*;
@@ -151,15 +155,24 @@ struct Touch {
 const REACH: f64 = 4.5;
 const LEEWAY: f64 = 1.5;
 
-/// Server to those near: a jet went up, here.
+/// Server to those near: a jet, or a missile, went up here.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Wire)]
 struct Blast {
     jet: u32,
     at: [f64; 3],
     /// How it was moving.
     go: [f64; 3],
+    /// 1 and more for a jet. Without one it is only dust, of a building that comes down.
     size: f32,
+    /// How much of what stood there goes up as dust, 0 to 1.
+    dust: f32,
 }
+/// How far off that is told.
+const TOLD: f64 = 400.0;
+/// How far from where the pilot saw it a missile of theirs may have gone off, and the ticks until word
+/// of that is taken for another's.
+const GUESSED: f64 = 16.0;
+const GUESSES: u32 = 200;
 
 /// Server to those near: someone hangs from a parachute, or no longer does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Wire)]
@@ -247,7 +260,17 @@ impl Ahead {
     }
 }
 
-/// Server to the pilot: a piece of the land far off, for the client to draw.
+/// Server to the pilot: pieces of the land far off, for the client to draw. Many in one message: a
+/// client takes in about one of a mod's a frame, and word of a hit waits behind them all.
+#[derive(Clone, Debug, Default, PartialEq, Wire)]
+struct Lands {
+    pieces: Vec<Afar>,
+}
+/// Ticks from one such message to the next, and the most pieces of one.
+const SURVEYS: u32 = 4;
+const PIECES: usize = 16;
+
+/// A piece of the land far off.
 #[derive(Clone, Debug, Default, PartialEq, Wire)]
 struct Afar {
     jet: u32,
@@ -339,6 +362,8 @@ struct Jet {
     rack: arms::Rack,
     /// What the seeker is on, and for how many ticks.
     target: Option<(EntityRef, u32)>,
+    /// What the crosshair is on, on the ground, while a missile of its own is led there.
+    spot: Option<[f64; 3]>,
     flared: u8,
     launched: u8,
     shot: u32,
@@ -368,6 +393,14 @@ struct Jet {
 /// How big a blast a jet makes that comes in at `speed`.
 fn blows(speed: f64) -> f32 {
     (1.0 + speed * 0.15).min(1.6) as f32
+}
+
+/// The first block on the way.
+fn ground(host: &dyn Host, level: LevelRef, from: [f64; 3], to: [f64; 3], context: CollisionContext) -> Option<[f64; 3]> {
+    match level.clip(host, from, to, ClipBlock::Collider, ClipFluid::None, context) {
+        Ok(ClipOutcome::Hit(hit)) => Some(hit.location),
+        _ => None,
+    }
 }
 
 /// How far apart two places are.
@@ -462,6 +495,8 @@ struct Shot {
     target: Option<EntityRef>,
     /// The flares it was drawn off to.
     lure: Option<[f64; 3]>,
+    /// The place on the ground it goes for without a target.
+    spot: Option<[f64; 3]>,
     go: [f64; 3],
     /// What the bay's throw still adds to that.
     kick: [f64; 3],
@@ -487,7 +522,11 @@ struct ServerState {
     shots: HashMap<EntityRef, Shot>,
     /// Explosions to come at the end of this tick, and how strong. Not at once: the game sweeps out
     /// what is gone when something explodes, and while it goes through its entities that ends it.
-    booms: Vec<(LevelRef, [f64; 3], f32)>,
+    booms: Vec<strike::Boom>,
+    /// Buildings on their way down.
+    ruins: Vec<strike::Ruin>,
+    /// A missile is going off this very moment. Whoever sits in a jet has its hull about them.
+    bursting: bool,
     /// The last panel, for a test's phone to read.
     #[cfg(test)]
     told: Option<Panel>,
@@ -626,6 +665,14 @@ struct ClientState {
     flares: Vec<([f64; 3], [f64; 3], u32)>,
     /// Pairs gone of the salvos on their way out, by jet.
     salvos: HashMap<u32, u32>,
+    /// What the crosshair is on, on the ground: where a missile goes that has nothing to home on.
+    spot: Option<[f64; 3]>,
+    /// Everyone's missiles by their entity: which jet's each is, and which of its.
+    makes: Vec<(u32, Craft, u8)>,
+    /// Dust of buildings that come down, heard of since the last tick.
+    dust: Vec<Blast>,
+    /// Where the pilot's own missiles went off as they see it, and when: the server tells of it later.
+    guessed: Vec<([f64; 3], u32)>,
     /// The pilot's own missiles, and the server's of the same, which are not shown to them.
     darts: Vec<arms::Dart>,
     mirrored: Vec<u32>,
@@ -851,6 +898,10 @@ impl Default for ClientState {
             contacts: Vec::new(),
             flares: Vec::new(),
             salvos: HashMap::new(),
+            spot: None,
+            makes: Vec::new(),
+            dust: Vec::new(),
+            guessed: Vec::new(),
             darts: Vec::new(),
             mirrored: Vec::new(),
             serial: 0,
@@ -1103,7 +1154,8 @@ impl ClientState {
         let ends = over && !own.ended;
         if over && own.ended {
             // It is gone. Only the server has yet to say so.
-            self.darts.retain_mut(|d| d.fly(None));
+            let spot = self.spot;
+            self.darts.retain_mut(|d| d.fly(None, spot));
             return Vec::new();
         }
         own.ended = over;
@@ -1165,13 +1217,14 @@ impl ClientState {
             damage: now.damage,
             mach: now.speed / SOUND as f32,
             launched: went[0] && now.lock >= 1.0,
+            strikes: went[0] && now.lock < 1.0 && self.spot.is_some(),
         });
         self.launch(jet, &own, went[0]);
         if ends {
             // Seen at once, not when the server has got round to it: the same blast is told again.
             let speed = own.pilot.speed();
             let at = own.pilot.shown();
-            self.boom(Blast { jet, at: [at[0], at[1] + 1.0, at[2]], go: own.pilot.go, size: blows(speed) });
+            self.boom(Blast { jet, at: [at[0], at[1] + 1.0, at[2]], go: own.pilot.go, size: blows(speed), dust: 0.0 });
             return cues;
         }
         if let Some(name) = speaks.filter(|_| self.speaks) {
@@ -1188,10 +1241,12 @@ impl ClientState {
     /// The pilot's own missiles, a tick on, and one more when one `went`.
     fn launch(&mut self, jet: u32, own: &Own, went: bool) {
         let mark = (own.told.lock > 0.0).then_some(own.told.target);
-        self.darts.retain_mut(|d| d.fly(mark));
+        let spot = self.spot;
+        self.darts.retain_mut(|d| d.fly(mark, spot));
         if went {
             let turn = own.pilot.drawn();
-            let (bay, kick) = arms::thrown(own.fired[0], own.pilot.above);
+            let (craft, left) = (own.pilot.flight.craft, own.aboard()[0]);
+            let (bay, kick) = arms::thrown(craft, own.fired[0], left, own.pilot.above);
             let place = turn.apply([bay[0], bay[1] - hitbox::AXIS, bay[2]]);
             let at = own.pilot.shown();
             let go = turn.ahead().map(|v| v * arms::leaves(own.pilot.speed()));
@@ -1200,7 +1255,11 @@ impl ClientState {
             let id = (jet ^ self.serial.rotate_left(16)) | 1 << 31;
             let at = std::array::from_fn(|i| at[i] + place[i] + if i == 1 { hitbox::AXIS } else { 0.0 });
             let kick = turn.apply(kick);
-            self.darts.push(arms::Dart::new(own.pilot.flight.craft, id, at, go, kick, mark.filter(|_| own.told.lock >= 1.0)));
+            let aim = match mark.filter(|_| own.told.lock >= 1.0) {
+                Some(mark) => arms::Aim::Locked(mark),
+                None => spot.map_or(arms::Aim::Ahead, arms::Aim::Ground),
+            };
+            self.darts.push(arms::Dart::new(craft, left, id, at, go, kick, aim));
         }
         // The server's own of them.
         if own.told.shot != 0 && !self.mirrored.contains(&own.told.shot) {
@@ -1211,8 +1270,14 @@ impl ClientState {
         }
     }
 
-    /// Takes in a panel. The pilot gets each twice, and which comes first is no matter.
+    /// Takes in a panel.
     fn hear(&mut self, panel: Panel) {
+        if panel.shot != 0 && self.makes.last().is_none_or(|m| m.0 != panel.shot) && !self.makes.iter().any(|m| m.0 == panel.shot) {
+            self.makes.push((panel.shot, panel.craft, panel.missiles));
+            if self.makes.len() > 64 {
+                self.makes.remove(0);
+            }
+        }
         let known = match self.own.filter(|_| self.riding == Some(panel.entity)) {
             Some(own) => Some(own.told),
             None => self.panels.get(&panel.entity).map(|p| p.1),
@@ -1257,6 +1322,16 @@ impl ClientState {
     /// Takes in a blast. When too many burn, a small one makes room, or else the oldest: a crash
     /// is never the one left out.
     fn boom(&mut self, blast: Blast) {
+        let known = self.guessed.iter().position(|(at, _)| blast.size < 1.0 && far(*at, blast.at) < GUESSED);
+        if blast.size <= 0.0 || known.is_some() {
+            if blast.size > 0.0 {
+                known.map(|n| self.guessed.remove(n));
+            }
+            if self.dust.len() < 32 {
+                self.dust.push(blast);
+            }
+            return;
+        }
         // The pilot is told twice.
         if self.blasts.iter().any(|(b, _)| b.jet == blast.jet) {
             return;
@@ -1270,11 +1345,21 @@ impl ClientState {
         self.blasts.push((blast, 0));
     }
 
+    /// The pilot's own missile goes into a wall or the ground at `at`. They see it at once: word of it
+    /// may come late, behind all the land that is sent to a fast jet.
+    fn strikes(&mut self, dart: &arms::Dart, at: [f64; 3]) {
+        self.boom(Blast { jet: dart.id, at, go: [0.0; 3], size: 0.6, dust: 0.45 });
+        self.guessed.push((at, self.ticks));
+        if self.guessed.len() > 8 {
+            self.guessed.remove(0);
+        }
+    }
+
     /// Takes in a fireball that is in sight: a crash not heard of, unless it is one that was.
     fn notice(&mut self, id: u32, at: [f64; 3]) {
         let known = self.blasts.iter().any(|(b, _)| b.size >= 1.0 && (0..3).all(|i| (b.at[i] - at[i]).abs() < 4.0));
         if !known && !self.noticed.contains(&id) {
-            let blast = Blast { jet: id, at: [at[0], at[1] + 1.0, at[2]], go: [0.0; 3], size: 1.3 };
+            let blast = Blast { jet: id, at: [at[0], at[1] + 1.0, at[2]], go: [0.0; 3], size: 1.3, dust: 0.0 };
             self.boom(blast);
         }
         if !self.noticed.contains(&id) {
@@ -1436,7 +1521,7 @@ struct Mod {
     chute: Arc<OnceLock<ToClient<Chute>>>,
     cue: Arc<OnceLock<ToClient<Cue>>>,
     ahead: Arc<OnceLock<ToClient<Ahead>>>,
-    afar: Arc<OnceLock<ToClient<Afar>>>,
+    afar: Arc<OnceLock<ToClient<Lands>>>,
     cues: Arc<Mutex<Vec<Cue>>>,
     puffs: OnceLock<Puffs>,
     looks: Mutex<looks::Looks>,
@@ -1732,6 +1817,34 @@ impl Mod {
         }
     }
 
+    /// Buildings come down a little further, in clouds of dust.
+    fn crumble(&self, host: &mut dyn ServerHost, here: LevelRef) {
+        let ruins: Vec<_> = lock(&self.server).ruins.extract_if(.., |r| r.level == here).collect();
+        for mut ruin in ruins {
+            let (dust, over) = ruin.tick(host);
+            if let (Some((at, dust)), Some(channel)) = (dust, self.blast.get()) {
+                let _ = channel.send_near(host, here, at, TOLD, None, &Blast { at, dust, ..Blast::default() });
+            }
+            if !over {
+                lock(&self.server).ruins.push(ruin);
+            }
+        }
+    }
+
+    /// The place on the ground, or the building, that the pilot's crosshair is on.
+    fn spot(&self, host: &dyn ClientHost) -> Option<[f64; 3]> {
+        let level = host.local_player()?.entity().level(host)?;
+        let (from, to) = {
+            let c = lock(&self.client);
+            let own = c.own.filter(|o| c.riding.is_some() && o.pilot.lost.is_none())?;
+            let (turn, at) = (own.pilot.drawn(), own.pilot.shown());
+            let [eye, ahead] = [turn.apply([0.0, 1.5 - hitbox::AXIS, 7.0]), turn.ahead()];
+            let from: [f64; 3] = std::array::from_fn(|i| at[i] + eye[i] + if i == 1 { hitbox::AXIS } else { 0.0 });
+            (from, std::array::from_fn(|i| from[i] + ahead[i] * arms::REACHES))
+        };
+        ground(host, level, from, to, CollisionContext::Empty)
+    }
+
     /// The glare of a crash over the whole view.
     fn dazzle(&self, host: &dyn ClientHost, draw: &mut dyn DrawContext) {
         let Some(eye) = host.local_player().and_then(|p| p.entity().position(host)) else { return };
@@ -1765,9 +1878,21 @@ impl Mod {
                 ControlFlow::Continue(())
             });
             let land = seen::Seen::new(host, level);
-            lock(&self.client).darts.retain(|d| land.sight(d.at, d.after(1.0), false) >= 1.0);
+            let mut c = lock(&self.client);
+            let mut struck = Vec::new();
+            c.darts.retain(|d| {
+                let to = d.after(1.0);
+                let clear = land.sight(d.at, to, false);
+                if clear < 1.0 {
+                    struck.push((*d, brush::mix(d.at, to, clear)));
+                }
+                clear >= 1.0
+            });
+            struck.iter().for_each(|(d, at)| c.strikes(d, *at));
+            let now = c.ticks;
+            c.guessed.retain(|g| now.wrapping_sub(g.1) < GUESSES);
         }
-        let (blasts, jets, switched) = {
+        let (blasts, dust, jets, switched) = {
             let mut c = lock(&self.client);
             for (id, at) in seen {
                 c.notice(id, at);
@@ -1792,7 +1917,7 @@ impl Mod {
             let hanging = me.is_some_and(|m| c.chutes.contains_key(&m.id()));
             let switched = (hanging != c.hanging).then_some(hanging);
             c.hanging = hanging;
-            (blasts, jets, switched)
+            (blasts, std::mem::take(&mut c.dust), jets, switched)
         };
         // The parachute in view on the way down.
         if let Some(hanging) = switched {
@@ -1800,9 +1925,16 @@ impl Mod {
             host.set_camera_type(if hanging { CameraType::ThirdPersonBack } else { looked });
         }
         for (b, age) in blasts {
+            if age == 0 && b.size < 1.0 {
+                // The bang takes its time to get here.
+                let away = eye.map_or(0.0, |e| far(e, b.at));
+                let bang = SoundPlay::at(&format!("{MOD}:missile_hit"), SoundSource::Neutral, b.at).with_volume(18.0);
+                let _ = host.play_local_sound(&bang, (away / SOUND).min(30.0) as u32);
+            }
             if soft() {
                 if age == 0 {
                     lock(&self.scene).blast(b.at, b.go, f64::from(b.size));
+                    lock(&self.scene).dust(b.at, b.dust);
                 }
                 continue;
             }
@@ -1817,6 +1949,16 @@ impl Mod {
                 };
                 let at = std::array::from_fn(|i| b.at[i] + spark.at[i]);
                 let _ = host.add_particle(&ParticleOptions::simple(key), at, spark.go);
+            }
+        }
+        for b in dust {
+            if soft() {
+                lock(&self.scene).dust(b.at, b.dust);
+                continue;
+            }
+            for spark in effects::dust(b.at, b.dust) {
+                let at = std::array::from_fn(|i| b.at[i] + spark.at[i]);
+                let _ = host.add_particle(&ParticleOptions::simple(puffs.smoke), at, spark.go);
             }
         }
         self.trail(host, puffs, shots, &jets);
@@ -2157,6 +2299,22 @@ impl Mod {
             words.push(ui::Word::new(text, [p[0], p[1] + 14.0], 0.7, if now.lock >= 1.0 { 0xFFFF5A4A } else { 0xFF66FF88 }, 0.5));
         }
 
+        // Where a missile goes that has nothing to home on: as far along the nose as the ground is, or
+        // the building there.
+        let place = c.spot.filter(|_| now.lock < 1.0 && now.missiles > 0 && !now.gear).zip(c.own);
+        let led = c.darts.iter().any(arms::Dart::led);
+        if let Some((spot, own)) = place {
+            let at = own.pilot.shown();
+            let far = far(spot, at);
+            let ahead = own.pilot.drawn().apply([0.0, 0.0, far]);
+            if let Some(p) = on(std::array::from_fn(|i| at[i] + ahead[i] + if i == 1 { hitbox::AXIS } else { 0.0 })) {
+                ui::ground(&mut out, p, 9.0, led);
+                if now.lock <= 0.0 {
+                    words.push(ui::Word::new(format!("{far:.0}"), [p[0], p[1] + 12.0], 0.6, if led { 0xFFFFB84A } else { 0xFF66FF88 }, 0.5));
+                }
+            }
+        }
+
         // The scope: up is where the jet goes.
         let (s, k) = f64::from(now.yaw).to_radians().sin_cos();
         let spots: Vec<_> = c
@@ -2172,6 +2330,11 @@ impl Mod {
             let left = ((1.0 - now.charge) * all as f32 / 20.0).ceil();
             let (text, color) = if left <= 0.0 { ("LASER READY".to_owned(), 0xFF66FF88) } else { (format!("LASER {left:.0} S"), 0xFF9FB6A8) };
             words.push(ui::Word::new(text, [36.0, 68.0], 0.6, color, 0.5));
+        }
+
+        if frame.load.pod {
+            let (text, color) = if led { ("POD GUIDING", 0xFFFFB84A) } else if place.is_some() { ("POD ON GROUND", 0xFF66FF88) } else { ("POD", 0xFF9FB6A8) };
+            words.push(ui::Word::new(text.to_owned(), [36.0, 68.0], 0.6, color, 0.5));
         }
 
         // A PC's keys, where the hotbar was.
@@ -2628,13 +2791,14 @@ impl Hooks for Mod {
         );
         let _ = self.ahead.set(ahead);
         let client = self.client.clone();
-        let afar = v1.play_to_client_typed::<Afar>(
+        let afar = v1.play_to_client_typed::<Lands>(
             PayloadId("mobile_fighters:afar".into()),
-            move |afar, _| {
+            move |lands, _| {
                 let mut c = lock(&client);
-                if afar.sound() && c.mine.is_none_or(|m| m.jet == afar.jet) {
-                    let tile = afar.tile();
-                    c.far.take(tile, afar.spots());
+                for piece in lands.pieces.iter().filter(|p| p.sound()) {
+                    if c.mine.is_none_or(|m| m.jet == piece.jet) {
+                        c.far.take(piece.tile(), piece.spots());
+                    }
                 }
                 Ok(())
             },
@@ -2850,13 +3014,25 @@ impl Hooks for Mod {
             for (jet, state) in lost {
                 released(host, &self.panel, jet, state.pilot);
             }
-            let booms: Vec<_> = lock(&self.server).booms.extract_if(.., |b| b.0 == event.level).collect();
-            for (level, at, power) in booms {
-                // Blocks break only where the world's mob_griefing rule lets them: that is how the
-                // owner of a world keeps what is built in it.
-                let _ = level.explode(host, None, at, power, false, ExplosionInteraction::Mob, ExplosionSettings::default());
+            let booms: Vec<_> = lock(&self.server).booms.extract_if(.., |b| b.level == event.level).collect();
+            for boom in booms {
+                lock(&self.server).bursting = boom.hit.is_some();
+                let ruin = boom.go_off(host);
+                let mut s = lock(&self.server);
+                s.bursting = false;
+                s.ruins.extend(ruin);
             }
+            self.crumble(host, event.level);
         }
+    }
+
+    /// A missile that goes off near a jet is its hull's to bear, not its pilot's.
+    fn living_incoming_damage(&self, _: &mut dyn HitHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
+        let s = lock(&self.server);
+        if s.bursting && s.jets.values().any(|j| j.pilot.is_some_and(|p| p.id() as i32 == event.entity)) {
+            return Flow::Cancel;
+        }
+        Flow::Continue
     }
 
     fn register_render_pipelines(&self, _: &RegistrationContext, event: &mut RegisterRenderPipelinesEvent<'_>) {
@@ -2974,6 +3150,9 @@ impl Hooks for Mod {
                 if c.riding.is_none() && !over {
                     c.far.clear();
                 }
+                // What they let go is the server's to show from here on.
+                c.darts.clear();
+                c.mirrored.clear();
                 (c.own, c.shot, c.told, c.held, c.dragged) = (None, None, None, None, [0.0; 2]);
                 c.clock = f64::from(c.ticks);
             }
@@ -2996,6 +3175,8 @@ impl Hooks for Mod {
         };
         // The pilot's jet, up to this very tick: so the server hears of it evenly.
         let pull_up = self.fly(host, 0.0);
+        let spot = self.spot(host);
+        lock(&self.client).spot = spot;
         let (boarded, left, keys, vector, mode, hidden, fires, [launch, flare], smoke, cues) = {
             let mut c = lock(&self.client);
             if let Some(own) = &mut c.own {
@@ -3255,7 +3436,7 @@ impl Hooks for Mod {
                     draw.push();
                     draw.rotate_about([0.0, 1.0, 0.0], event.player.body_yaw, [0.0; 3]);
                     draw.translate(std::array::from_fn(|i| (at[i] - feet[i]) as f32));
-                    draw_missile(draw, d.age as f32 + event.player.partial, yaw, pitch);
+                    draw_missile(draw, d.craft, d.n, d.age as f32 + event.player.partial, yaw, pitch);
                     draw.pop();
                 }
                 return Flow::Cancel;
@@ -3426,7 +3607,7 @@ struct JetPart {
     cue: Arc<OnceLock<ToClient<Cue>>>,
     chute: Arc<OnceLock<ToClient<Chute>>>,
     ahead: Arc<OnceLock<ToClient<Ahead>>>,
-    afar: Arc<OnceLock<ToClient<Afar>>>,
+    afar: Arc<OnceLock<ToClient<Lands>>>,
     tracer: ParticleKey,
     hit: ParticleKey,
     /// Started by the first jet that flies fast enough to need it.
@@ -3554,12 +3735,20 @@ impl JetPart {
             });
             target = best.map(|e| (e, if Some(e) == now { target.map_or(0, |t| t.1) + 1 } else { 0 }));
         }
+        // What is on the ground ahead, for a missile without a target, and for one that is led there.
+        let spot = {
+            let s = lock(&self.server);
+            let asked = stick.launch || s.jets.get(&jet).zip(stick.flown).is_some_and(|(j, f)| f.fired[0] != j.launched);
+            asked || load.pod && s.shots.values().any(|m| m.jet == jet && m.spot.is_some())
+        };
+        let to = std::array::from_fn(|i| from[i] + aim[i] * arms::REACHES);
+        let spot = if spot && armed { ground(host, level, from, to, CollisionContext::Entity(jet)) } else { None };
         let locks = load.locks(target.and_then(|t| craft(host, t.0)));
         let locked = target.filter(|t| t.1 >= locks);
-        let (launched, flared, count) = {
+        let (launched, flared, count, left) = {
             let mut s = lock(&self.server);
             let Some(j) = s.jets.get_mut(&jet) else { return (0.0, [0.0; 3]) };
-            j.target = target;
+            (j.target, j.spot) = (target, spot);
             // A client that flies its jet has counted what it let go, and none of it is lost on
             // the way, however many words of it come at once.
             let due = stick.flown.map(|f| [f.fired[0].wrapping_sub(j.launched), f.fired[1].wrapping_sub(j.flared)]);
@@ -3579,7 +3768,7 @@ impl JetPart {
                 Some([_, n]) if !flared => j.flared.wrapping_add(n),
                 _ => j.flared.wrapping_add(u8::from(flared)),
             };
-            (launched, flared, j.launched)
+            (launched, flared, j.launched, j.rack.missiles)
         };
         let told = stick.flown.is_some();
         let mut play = |sound: &str, volume: f32, pitch: f32| match told {
@@ -3602,7 +3791,7 @@ impl JetPart {
         if launched && let Some(pilot) = pilot {
             play("mobile_fighters:weapon_bay_open", 2.0, 1.0);
             play("mobile_fighters:missile_launch", 4.0, 1.0);
-            let (bay, kick) = arms::thrown(count, above);
+            let (bay, kick) = arms::thrown(self.craft, count, left, above);
             let at = pose.world(bay);
             let speed = arms::leaves(go.iter().map(|v| v * v).sum::<f64>().sqrt());
             let go = aim.map(|v| v * speed);
@@ -3613,7 +3802,8 @@ impl JetPart {
             if let Some(shot) = level.spawn_entity(host, MISSILE, at, &spawn) {
                 let target = locked.map(|t| t.0);
                 let mut s = lock(&self.server);
-                s.shots.insert(shot, Shot { target, lure: None, go, kick, age: 0, craft: self.craft, jet, pilot });
+                let spot = spot.filter(|_| target.is_none());
+                s.shots.insert(shot, Shot { target, lure: None, spot, go, kick, age: 0, craft: self.craft, jet, pilot });
                 if let Some(j) = s.jets.get_mut(&jet) {
                     j.shot = shot.id();
                 }
@@ -3940,7 +4130,7 @@ impl JetPart {
         let (pilot, led) = gone.map_or((None, false), |j| (j.pilot, j.led));
         let speed = go.iter().map(|v| v * v).sum::<f64>().sqrt();
         let middle = [at[0], at[1] + 1.0, at[2]];
-        let blast = Blast { jet: jet.id(), at: middle, go, size: blows(speed) };
+        let blast = Blast { jet: jet.id(), at: middle, go, size: blows(speed), dust: 0.0 };
         if let Some(channel) = self.blast.get() {
             let _ = channel.send_tracking_entity(host, jet, false, &blast);
             if let Some(player) = pilot.and_then(|p| host.living(p)).and_then(|l| l.player(host)) {
@@ -3950,7 +4140,7 @@ impl JetPart {
         released(host, &self.panel, jet, pilot);
         let _ = jet.eject_passengers(host);
         if let Some(level) = jet.level(host) {
-            lock(&self.server).booms.push((level, middle, (4.5 + speed).min(8.0) as f32));
+            lock(&self.server).booms.push(strike::Boom { level, at: middle, power: (4.5 + speed).min(8.0) as f32, hit: None });
             let _ = level.spawn_entity(host, FIREBALL, at, &EntitySpawn::new(SpawnBody::General));
             for (sound, volume) in [("mobile_fighters:catastrophic_explosion", 8.0), ("mobile_fighters:explosion_far", 14.0)] {
                 if led {
@@ -4176,7 +4366,7 @@ impl JetPart {
         Ahead { jet: jet.id(), from: [at[0], at[2]], way, apart, heights }
     }
 
-    /// Shows the pilot the land far off, a few pieces a tick, and asks for more of it.
+    /// Shows the pilot the land far off, a few pieces at a time, and asks for more of it.
     fn survey(&self, host: &mut dyn ServerHost, level: LevelRef, jet: EntityRef, player: PlayerRef, at: [f64; 3], go: [f64; 3], above: f64) {
         let (Some(channel), Some(survey)) = (self.afar.get(), self.survey.get_or_init(land::Survey::start)) else { return };
         let wanted = land::wanted([at[0], at[2]], [go[0], go[2]], land::finest(above));
@@ -4188,7 +4378,7 @@ impl JetPart {
                 j.shown.clear();
             }
             for tile in wanted.into_iter().filter(|t| !j.shown.contains(t)) {
-                if ready.len() >= 6 || missing.len() >= 6 {
+                if ready.len() >= PIECES || missing.len() >= PIECES {
                     break;
                 }
                 match survey.told(level, tile) {
@@ -4198,8 +4388,9 @@ impl JetPart {
             }
             j.shown.extend(ready.iter().map(|r| r.0));
         }
-        for (tile, spots) in ready {
-            let _ = channel.send(host, player, &Afar::new(jet.id(), tile, &spots));
+        if !ready.is_empty() {
+            let pieces = ready.into_iter().map(|(tile, spots)| Afar::new(jet.id(), tile, &spots)).collect();
+            let _ = channel.send(host, player, &Lands { pieces });
         }
         if !missing.is_empty() && let Some(generator) = level.detached_generator(host) {
             let blocks = self.blocks.get_or_init(|| {
@@ -4471,6 +4662,7 @@ impl EntityPart for JetPart {
         if led.is_some()
             && sky
             && !nether
+            && age % SURVEYS == 0
             && let (Some(player), Some(level)) = (player, level)
         {
             self.survey(host, level, jet, player, now, got, now[1] - surface.unwrap_or(64.0));
@@ -4520,7 +4712,17 @@ impl EntityPart for JetPart {
                 lock(&self.server).told = Some(panel);
             }
             let Some(channel) = self.panel.get() else { return };
-            let _ = channel.send_tracking_entity(host, jet, false, &panel);
+            // Its pilot has one of their own. Twice as many would come late on a slow phone.
+            let mut near = Vec::new();
+            let _ = jet.visit_trackers(host, &mut |p| {
+                if Some(p) != player {
+                    near.push(p);
+                }
+                ControlFlow::Continue(())
+            });
+            for p in near {
+                let _ = channel.send(host, p, &panel);
+            }
             if let Some(player) = player {
                 let _ = channel.send(host, player, &Panel { mine: true, ..panel });
             }
@@ -4602,6 +4804,10 @@ fn draw_jet(draw: &mut dyn BlockEntityDrawContext, now: &Panel, stance: Stance, 
     let mut limb = model::Limb::Still;
     let mut turned = false;
     for q in now.craft.shape() {
+        // What hung there is on its way.
+        if matches!(q.limb, model::Limb::Store(n) if n >= now.missiles) {
+            continue;
+        }
         if q.limb != limb {
             limb = q.limb;
             if std::mem::take(&mut turned) {
@@ -4669,12 +4875,14 @@ impl EntityRenderer for FireballRenderer {
     }
 }
 
-fn draw_missile(draw: &mut dyn BlockEntityDrawContext, age: f32, yaw: f32, pitch: f32) {
+/// Draws the `n`th missile of such a jet.
+fn draw_missile(draw: &mut dyn BlockEntityDrawContext, craft: Craft, n: u8, age: f32, yaw: f32, pitch: f32) {
     draw.rotate_about([0.0, 1.0, 0.0], -yaw, [0.0; 3]);
     draw.rotate_about([1.0, 0.0, 0.0], pitch, [0.0; 3]);
-    for q in model::missile(age) {
+    let texture = craft.frame().texture;
+    for q in craft.missile(n, age) {
         draw.unlit(q.part == model::Part::Flame);
-        draw.quad(TEXTURE, q.corners, q.uv, q.tint);
+        draw.quad(texture, q.corners, q.uv, q.tint);
     }
     draw.unlit(false);
 }
@@ -4683,10 +4891,15 @@ struct MissileRenderer(Arc<Mutex<ClientState>>);
 
 impl EntityRenderer for MissileRenderer {
     fn submit(&self, entity: &EntityRenderState, draw: &mut dyn BlockEntityDrawContext) -> Result<(), String> {
-        if lock(&self.0).mirrored.contains(&(entity.id as u32)) {
-            return Ok(());
-        }
-        draw_missile(draw, entity.age, entity.yaw, entity.pitch);
+        let id = entity.id as u32;
+        let (craft, n) = {
+            let c = lock(&self.0);
+            if c.mirrored.contains(&id) {
+                return Ok(());
+            }
+            c.makes.iter().find(|m| m.0 == id).map_or_else(Default::default, |m| (m.1, m.2))
+        };
+        draw_missile(draw, craft, n, entity.age, entity.yaw, entity.pitch);
         Ok(())
     }
 }
@@ -4699,37 +4912,51 @@ struct MissilePart {
 }
 
 impl MissilePart {
-    fn burst(&self, host: &mut dyn ServerHost, me: EntityRef, shot: Shot, at: [f64; 3], hit: Option<EntityRef>) {
+    /// It goes off at `at`, on someone or on a block that it was on its way `into`.
+    fn burst(&self, host: &mut dyn ServerHost, me: EntityRef, shot: Shot, at: [f64; 3], hit: Option<EntityRef>, into: Option<[f64; 3]>) {
         let Some(level) = me.level(host) else { return };
         let player = host.living(shot.pilot).and_then(|l| l.player(host));
-        if let Some(hit) = hit {
-            let down = if is_jet(host, hit) {
-                lock(&self.server).jets.get_mut(&hit).is_some_and(|j| {
-                    j.struck += 55.0;
-                    j.damage + j.struck >= 100.0
-                })
-            } else {
-                // The missile's own damage type, or vanilla's nearest.
-                for kind in ["mobile_fighters:missile", "minecraft:mob_projectile"] {
-                    if hit.hurt(host, kind, 34.0, Some(me), Some(shot.pilot)) == Some(true) {
-                        break;
-                    }
-                }
-                gone(host, hit)
-            };
-            if down && let (Some(player), Some(channel)) = (player, self.cue.get()) {
-                let _ = channel.send(host, player, &Cue::new("voice_splash", 0.95));
+        let power = shot.craft.frame().load.power;
+        let struck = strike::hits(host, level, Some(shot.pilot), at, into, power);
+        let at = struck.at;
+        // Jets first: what is left of each is for its own tick to see.
+        let jets: Vec<_> = lock(&self.server).jets.iter().filter(|(jet, j)| **jet != shot.jet && j.level == Some(level)).map(|(jet, _)| *jet).collect();
+        let mut down = false;
+        for jet in jets {
+            let Some(far) = pose(host, jet, 0.0).map(|p| if hit == Some(jet) { 0.0 } else { p.distance(at) }) else { continue };
+            let harm = arms::harm(far);
+            if harm > 0.0 && let Some(j) = lock(&self.server).jets.get_mut(&jet) {
+                let was = j.damage + j.struck;
+                j.struck += harm;
+                down |= was < 100.0 && was + harm >= 100.0 && j.pilot.is_some();
             }
         }
+        if let Some(hit) = hit.filter(|h| !is_jet(host, *h)) {
+            let was = gone(host, hit);
+            // The missile's own damage type, or vanilla's nearest.
+            for kind in ["mobile_fighters:missile", "minecraft:mob_projectile"] {
+                if hit.hurt(host, kind, arms::STRIKES, Some(me), Some(shot.pilot)) == Some(true) {
+                    break;
+                }
+            }
+            down |= !was && gone(host, hit);
+        }
+        if down && let (Some(player), Some(channel)) = (player, self.cue.get()) {
+            let _ = channel.send(host, player, &Cue::new("voice_splash", 0.95));
+        }
         if let Some(channel) = self.blast.get() {
-            let blast = Blast { jet: me.id(), at, go: [0.0; 3], size: 0.4 };
-            let _ = channel.send_tracking_entity(host, me, false, &blast);
+            // Bigger where it takes something along.
+            let much = (struck.breaks.len() as f32 / 160.0).min(1.0);
+            let blast = Blast { jet: me.id(), at, go: [0.0; 3], size: (0.42 + 0.28 * much) * (power / 8.0), dust: much };
+            let _ = channel.send_near(host, level, at, TOLD, player, &blast);
             if let Some(player) = player {
                 let _ = channel.send(host, player, &blast);
             }
         }
-        lock(&self.server).booms.push((level, at, 5.0));
-        let _ = level.play_sound(host, "mobile_fighters:explosion_far", at, SoundSource::Neutral, 8.0, 1.2, None);
+        if struck.falls.len() >= 16 {
+            let _ = level.play_sound(host, "mobile_fighters:collapse", at, SoundSource::Neutral, 14.0, 1.0, None);
+        }
+        lock(&self.server).booms.push(strike::Boom { level, at, power, hit: Some(struck) });
         let _ = me.discard(host);
     }
 }
@@ -4771,8 +4998,19 @@ impl EntityPart for MissilePart {
             }
         }
         shot.go = arms::thrust(shot.go, shot.age);
-        if let Some(p) = aim.filter(|_| shot.age > 2).or(shot.lure) {
-            shot.go = arms::steer(shot.go, std::array::from_fn(|i| p[i] - at[i]), shot.craft.frame().load.turns);
+        let load = &shot.craft.frame().load;
+        if aim.is_some() || shot.lure.is_some() {
+            shot.spot = None;
+        } else if let Some(p) = shot.spot {
+            let shown = lock(&self.server).jets.get(&shot.jet).and_then(|j| j.spot).filter(|_| load.pod);
+            let by = std::array::from_fn(|i| shot.go[i] + shot.kick[i]);
+            shot.spot = match arms::Aim::ground(p, shown, at, by) {
+                arms::Aim::Ground(p) => Some(p),
+                _ => None,
+            };
+        }
+        if let Some(p) = aim.or(shot.spot).filter(|_| shot.age > 2).or(shot.lure) {
+            shot.go = arms::steer(shot.go, std::array::from_fn(|i| p[i] - at[i]), load.turns);
         }
         let mut to: [f64; 3] = std::array::from_fn(|i| at[i] + shot.go[i] + shot.kick[i]);
         shot.kick = arms::eases(shot.kick);
@@ -4788,21 +5026,18 @@ impl EntityPart for MissilePart {
                 })
             });
         if let Some(h) = hit {
-            self.burst(host, me, shot, h.location, Some(h.entity));
+            self.burst(host, me, shot, h.location, Some(h.entity), None);
             return;
         }
         if let Some(p) = aim.or(shot.lure) {
             let (near, far) = arms::passes(at, std::array::from_fn(|i| to[i] - at[i]), p);
             if far < arms::NEAR * if aim.is_some() { 1.0 } else { 2.5 } {
-                self.burst(host, me, shot, near, shot.target);
+                self.burst(host, me, shot, near, shot.target, None);
                 return;
             }
         }
-        if wall || shot.age > shot.craft.frame().load.burns {
-            // From just this side of the wall, where its blast opens out.
-            let long = far(shot.go, [0.0; 3]).max(1.0e-6);
-            let to = std::array::from_fn(|i| to[i] - shot.go[i] / long * 0.4);
-            self.burst(host, me, shot, to, None);
+        if wall || shot.age > load.burns {
+            self.burst(host, me, shot, to, None, wall.then_some(shot.go));
             return;
         }
         let block = to.map(|v| v.floor() as i32);
@@ -4855,7 +5090,7 @@ impl EntityRenderer for JetRenderer {
             if c.riding == Some(entity.id) && c.drew.is_some_and(|t| c.ticks.wrapping_sub(t) <= 1) {
                 return Ok(());
             }
-            let parked = Panel { craft: self.craft, gear: true, ..Panel::default() };
+            let parked = Panel { craft: self.craft, gear: true, missiles: self.craft.frame().load.missiles, ..Panel::default() };
             (
                 c.panels.get(&entity.id).map_or(parked, |p| p.1),
                 c.attitude(entity.id, entity.partial).unwrap_or(Turn::new(entity.yaw, entity.pitch, 0.0)),
@@ -5079,6 +5314,21 @@ mod tests {
         own.pilot.lost = Some(0.0);
         c.note([false; 2]);
         assert_eq!(c.blasts.len(), 1);
+    }
+
+    #[test]
+    fn the_pilots_own_hit_is_seen_at_once_and_only_once() {
+        let mut c = ClientState::default();
+        let dart = arms::Dart::new(Craft::Felon, 0, 9, [0.0; 3], [0.0, 0.0, 5.0], [0.0; 3], arms::Aim::Ahead);
+        c.strikes(&dart, [0.0, 64.0, 90.0]);
+        assert_eq!((c.blasts.len(), c.guessed.len()), (1, 1));
+        let told = Blast { jet: 77, at: [0.5, 64.5, 93.0], size: 0.7, dust: 0.8, ..Blast::default() };
+        c.boom(told);
+        assert!(c.blasts.len() == 1 && c.dust == [told] && c.guessed.is_empty(), "the server's word of it brings the dust");
+        c.boom(Blast { jet: 78, ..told });
+        assert_eq!(c.blasts.len(), 2, "another missile");
+        c.boom(Blast { size: 0.0, ..told });
+        assert!(c.blasts.len() == 2 && c.dust.len() == 2);
     }
 
     #[test]
