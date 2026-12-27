@@ -4,7 +4,7 @@
 
 # Mobile Fighters
 
-### Fly an F-22 Raptor or a Su-57 Felon in Minecraft, on your phone or your PC.
+### Fly an F-22 Raptor, a Su-57 Felon or an F-16 Fighting Falcon in Minecraft, on your phone or your PC.
 
 **For Starling and Sunrise.<br>Not for Java or Bedrock.**
 
@@ -16,7 +16,7 @@
 
 670 blocks a second, filmed in the real game.
 
-[![Version 2.1.0](https://img.shields.io/badge/version-2.1.0-2fb7ff?style=for-the-badge)](CHANGELOG.md)
+[![Version 2.2.0](https://img.shields.io/badge/version-2.2.0-2fb7ff?style=for-the-badge)](CHANGELOG.md)
 ![Minecraft 26.3](https://img.shields.io/badge/minecraft-26.3-3f8f3a?style=for-the-badge)
 ![Phone: Starling](https://img.shields.io/badge/phone-Starling-8a4bd6?style=for-the-badge)
 ![PC: Sunrise](https://img.shields.io/badge/pc-Sunrise-e8743b?style=for-the-badge)
@@ -90,7 +90,7 @@ Tap **Restart now**. That's all! Now [get your jet and take off](#-your-first-fl
 You need the [Sunrise launcher](https://playsunrise.net/download) for Windows, Mac or Linux, and a Microsoft account that
 owns Minecraft: Java Edition. Sunrise is that game, rewritten in Rust. The mod does not run in the normal Java Edition.
 
-1. Download [**mobile-fighters-2.1.0-pc.smod**](https://github.com/locklockerlc-jpg/Mobile-Fighters/raw/downloads/mobile-fighters-2.1.0-pc.smod).
+1. Download [**mobile-fighters-2.2.0-pc.smod**](https://github.com/locklockerlc-jpg/Mobile-Fighters/raw/downloads/mobile-fighters-2.2.0-pc.smod).
 2. In Sunrise's launcher, open **Mods > Installed > Add from source**, and pick the file. The launcher warns about every
    mod that is not from its store: choose **Install unreviewed mod**.
 3. Turn the mod on, and choose **Build**. The first time takes a few minutes. Then play!
@@ -117,12 +117,13 @@ owns Minecraft: Java Edition. Sunrise is that game, rewritten in Rust. The mod d
 
 ## ✨ What's in it
 
-- ✈️ **Two jets.** The F-22 Raptor is faster. The Su-57 Felon turns harder, and [knows a few tricks](#two-jets).
+- ✈️ **Three jets.** The F-22 Raptor is the fastest, the Su-57 Felon turns the hardest, and the F-16 Fighting Falcon rolls the quickest and carries the most missiles. [Compare them](#three-jets).
 - ⚡ **Very fast.** Up to 670 blocks a second. That is a real F-22's top speed.
 - 📱💻 **Phone and PC.** Thumbs on one, mouse and keyboard on the other. It is the same mod.
 - 🕹️ **Two ways to steer.** In **Easy** the jet flies where you point. In **Stunt** you roll and loop it by hand.
 - 🌍 **Land to the horizon.** The jet outruns the loading of the world, so the hills, seas and forests ahead are drawn before their blocks arrive.
-- 🚀 **Weapons.** A cannon, six homing missiles, and flares. They refill by themselves.
+- 🚀 **Weapons.** A cannon, six or eight homing missiles, and flares. They refill by themselves.
+- 🏚️ **Missiles that bring down buildings.** One can wreck a house, and a tower that is hit at its foot [comes down whole](#bring-down-a-building).
 - 💥 **Explosions** that light up the land and leave a crater.
 - 🔊 **Sound that follows the flight.** The engine, the wind, a sonic boom, and a cockpit voice that shouts "Pull up!"
 - 🪂 **An ejection seat** with a parachute, for when it goes wrong.
@@ -130,27 +131,30 @@ owns Minecraft: Java Edition. Sunrise is that game, rewritten in Rust. The mod d
 
 ### How fast?
 
-| Mode | F-22 | Su-57 | Good for |
-|---|---|---|---|
-| Slow | 26 blocks a second | 25 blocks a second | Learning, and landing |
-| Fast | 72 blocks a second | 68 blocks a second | Stunts and fights near home |
-| **Realistic** (you start here) | **670 blocks a second** | **593 blocks a second** | Crossing the world |
-| Realistic + radar | 670 blocks a second | 593 blocks a second | The same, with a radar that holds you clear of the ground |
+In blocks a second:
 
-### Two jets
+| Mode | F-22 | Su-57 | F-16 | Good for |
+|---|---|---|---|---|
+| Slow | 26 | 25 | 26 | Learning, and landing |
+| Fast | 72 | 68 | 70 | Stunts and fights near home |
+| **Realistic** (you start here) | **670** | **593** | **589** | Crossing the world |
+| Realistic + radar | 670 | 593 | 589 | The same, with a radar that holds you clear of the ground |
+
+### Three jets
 
 <div align="center">
+<img src="page/f16.jpg" alt="The F-16 in two greys with red and white squares, missiles under its wings" width="100%">
 <img src="page/su57.jpg" alt="The Su-57 in grey digital camouflage, with its afterburners on" width="400">
 <img src="page/cobra.jpg" alt="The Su-57 stands on its tail in a Cobra, with clouds over its wings" width="400">
 </div>
 
-| | F-22 Raptor | Su-57 Felon |
-|---|---|---|
-| Best at | Speed, and staying unseen | Turning, and tricks |
-| Cannon | Many small hits | Fewer, harder hits that reach further |
-| Missiles | Six. They burn longer | Six. They turn harder, and lock on far off to the side |
-| Flares | Eight sets | Six sets |
-| Landing | Wheel brakes | Two brake parachutes: hold the stick down, or S, on the runway |
+| | F-22 Raptor | Su-57 Felon | F-16 Fighting Falcon |
+|---|---|---|---|
+| Best at | Speed, and staying unseen | Turning, and tricks | Rolling, a quick take-off, and hitting the ground |
+| Cannon | Many small hits | Fewer, harder hits that reach further | Many small hits |
+| Missiles | Six. They burn longest | Six. They turn hardest, lock on far off to the side, and have the biggest blast | Eight, and you can steer them on the ground |
+| Flares | Eight sets | Six sets | Seven sets |
+| Landing | Wheel brakes | Two brake parachutes: hold the stick down, or S, on the runway | Wheel brakes |
 
 **Only the Su-57 can do these:**
 
@@ -158,7 +162,25 @@ owns Minecraft: Java Edition. Sunrise is that game, rewritten in Rust. The mod d
   was behind you flies past.
 - 🔴 **The laser.** It blinds a missile that comes for you, all by itself. Then it needs 20 seconds to be ready again.
 
-The F-22 has a trick of its own: a Su-57 needs twice as long to lock a missile on it.
+**Only the F-16 can do this:**
+
+- 🎯 **The pod.** Once a missile is on its way to the ground, it goes wherever your crosshair is on the ground now, all
+  the way in. Move the crosshair, and the missile follows.
+
+The F-22 has a trick of its own: the other two need twice as long to lock a missile on it.
+
+### Bring down a building
+
+<div align="center">
+<img src="page/strike.jpg" alt="A tower comes down in a cloud of dust after one missile at its foot" width="100%">
+</div>
+
+Point the crosshair at a building. When it is near enough, a mark appears on it with the distance, and you can fire.
+
+- The missile goes **through the wall** and off in the room behind it. From straight above it goes down to the lowest room.
+- **What has nothing left to stand on comes down.** Hit a tower at its foot, and all of it falls.
+- Strong stone gives some shelter, and nothing breaks bedrock or obsidian.
+- What was in a chest is not lost, unless the blast itself broke the chest.
 
 ## 🛫 Your first flight
 
@@ -170,7 +192,8 @@ The F-22 has a trick of its own: a Su-57 needs twice as long to lock a missile o
    <tr align="center"><td>Blaze powder</td><td>Ender pearl</td><td>Blaze powder</td></tr>
    </table>
 
-   That is the F-22. For the **Su-57**, put a block of lapis lazuli in the middle in place of the redstone block.
+   That is the F-22. For the **Su-57**, put a block of lapis lazuli in the middle in place of the redstone block, and for the
+   **F-16** a block of copper.
 
 2. **Park it** on a long, flat place, and tap or right-click the jet to climb in.
 3. **Hold the stick up,** or W on a PC. The nose lifts by itself when you are fast enough.
@@ -178,7 +201,8 @@ The F-22 has a trick of its own: a Su-57 needs twice as long to lock a missile o
 5. **To land,** pull the stick down or hold S to slow down, and come in flat and gently. The wheels come out by themselves.
 
 > [!WARNING]
-> Crashes and missiles break blocks. Keep away from builds you love, or turn that off with `/gamerule mob_griefing false`.
+> Crashes and missiles break blocks, and one missile can bring down a house. Keep away from builds you love, or turn that
+> off with `/gamerule mob_griefing false`.
 
 ## 🎮 Controls
 
@@ -293,11 +317,11 @@ If you want to change the code, start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 </div>
 
-- 🦀 **The code:** more than 14,000 lines of Rust.
+- 🦀 **The code:** more than 17,000 lines of Rust.
 - ✈️ **The jets:** their 3D models, their paint and their flames.
 - 🔊 **The sounds:** the engine, the wind, the cannon and the sonic boom.
 - 🎬 **The pictures:** the icon in the storm, and every clip on this page.
-- 🧪 **The tests:** 156 checks of the code, and test flights in the real game.
+- 🧪 **The tests:** 166 checks of the code, and test flights in the real game.
 
 ## 🙏 Credits
 
@@ -309,8 +333,8 @@ voice was made with [Flite](https://github.com/festvox/flite), a free speech pro
 letters in the icon are cut from the font [Exo 2](https://fonts.google.com/specimen/Exo+2). The Claude name and logo belong
 to Anthropic.
 
-Fan-made. Not connected to SKY ACES, Lockheed Martin, the US Air Force, Sukhoi, the Russian Aerospace Forces, Mojang,
-Microsoft or Anthropic.
+Fan-made. Not connected to SKY ACES, Lockheed Martin, the US Air Force, the Polish Air Force, Sukhoi, the Russian
+Aerospace Forces, Mojang, Microsoft or Anthropic.
 
 ## 📄 License
 

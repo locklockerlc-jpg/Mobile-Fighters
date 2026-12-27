@@ -732,7 +732,7 @@ def test_brakes(game, field):
 
 
 def test_parachutes(game, field):
-    "the Su-57 brakes with two parachutes, and gets rid of them; the F-22 has none"
+    "the Su-57 brakes with two parachutes, and gets rid of them; the others have none"
     field.jet()
     pilot = Pilot(game)
     pilot.choose("speed", "fast")
@@ -749,7 +749,7 @@ def test_parachutes(game, field):
 
 
 def test_cobra(game, field):
-    "with S held and the mouse pulled up the Su-57 rears up, loses its speed and flies on; the F-22 just climbs"
+    "with S held and the mouse pulled up the Su-57 rears up, loses its speed and flies on; the others just climb"
     field.jet()
     pilot = Pilot(game)
     pilot.take_off(40)
@@ -891,6 +891,37 @@ def test_tower(game, field):
     yield left < whole * 0.05, f"{left} of the tower's {whole} blocks still hang in the air"
 
 
+def test_ground_attack(game, field):
+    "off a high platform, down at a house: one missile wrecks it"
+    up, z = Field.HIGH + 40, 135
+    whole = field.house(z, 5, 8)
+    game.go(field.x + 0.5, up + 10, -60)
+    game.cheat(f"fill {field.x - 8} {up - 1} -110 {field.x + 8} {up - 1} -40 minecraft:light_gray_concrete")
+    field.HIGH = up
+    field.jet(-106)
+    field.HIGH = Field.HIGH
+    pilot = Pilot(game)
+    pilot.choose("speed", "slow")
+    game.do("key w down")
+    pilot.until(lambda n: n["at"][2] > -45, 20, 2)
+
+    def goal():
+        at = game.at()[1]
+        return math.degrees(math.atan2(Field.HIGH + 4 - at[1], z - at[2]))
+
+    pilot.level(goal())
+    pilot.level(goal())
+    hits, far = game.heard("missile_hit"), z - game.at()[1][2]
+    game.do("mouse right click")
+    game.wait(3)
+    say("   ", game.shot("test-ground-attack"))
+    pilot.steer(0, 12)
+    game.wait(60)
+    yield game.heard("missile_hit") == hits + 1, f"goes off, let go {far:.0f} blocks before the house"
+    left = field.rubble(z, 5, 8)
+    yield left < whole * 0.75, f"{left} of the house's {whole} blocks still stand"
+
+
 def test_griefing(game, field):
     "missiles leave blocks alone where the game's rule mob_griefing says so"
     game.cheat("gamerule mob_griefing false")
@@ -1026,7 +1057,7 @@ def helps(_):
     say(__doc__ + "\n")
     for f in (setup, start, board, info, fly, shot, model, test, ctl, log, stop):
         say(f"  {f.__doc__ or HELP}")
-    say("  With --jet su57, board, model and test take the Su-57 instead of the F-22.")
+    say("  With --jet su57 or --jet f16, board, model and test take that one instead of the F-22.")
 
 
 COMMANDS = {"setup": setup, "start": start, "stop": stop, "board": board, "info": info, "fly": fly, "shot": shot, "model": model, "test": test, "ctl": ctl, "log": log, "help": helps}

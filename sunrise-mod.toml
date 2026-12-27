@@ -1,13 +1,13 @@
 id = "mobile_fighters"
 name = "Mobile Fighters"
-version = "2.1.0"
-description = "Fly an F-22 Raptor or a Su-57 Felon on a phone or a PC, at up to 670 blocks a second: missiles, flares, cannon, six cameras, and two ways to steer."
+version = "2.2.0"
+description = "Fly an F-22 Raptor, a Su-57 Felon or an F-16 Falcon on a phone or a PC, at up to 670 blocks a second: missiles that bring down buildings, flares, cannon, six cameras."
 authors = ["looblca"]
 license = "MIT"
 license_url = "https://github.com/locklockerlc-jpg/Mobile-Fighters/blob/main/LICENSE"
 homepage = "https://github.com/locklockerlc-jpg/Mobile-Fighters"
 issues = "https://github.com/locklockerlc-jpg/Mobile-Fighters/issues"
-credits = "Inspired by SKY ACES by CobraCanaria8. Fan-made. Not connected to SKY ACES, Lockheed Martin, the US Air Force, Sukhoi or the Russian Aerospace Forces."
+credits = "Inspired by SKY ACES by CobraCanaria8. Fan-made. Not connected to SKY ACES, Lockheed Martin, the US Air Force, the Polish Air Force, Sukhoi or the Russian Aerospace Forces."
 side = "both"
 
 [native]

@@ -17,7 +17,7 @@ Run it from the mod's folder. `python3 .claude/skills/remote-control/jet.py help
 J="python3 .claude/skills/remote-control/jet.py"
 $J setup --download-minecraft   # once: half a minute. It names the packages that are missing
 $J start                        # builds the mod as it is now, opens the world "jettest"
-$J test                         # the whole bug hunt, about four minutes. Or some: $J test eject missile
+$J test                         # the whole bug hunt, about five minutes. Or some: $J test eject missile
 $J stop
 ```
 
@@ -29,8 +29,8 @@ $J stop
   "mobile-fighters" does.
 - Everything is kept in `~/.cache/mobile-fighters` (`MF_KIT`), pictures in its `shots` (`MF_SHOTS`).
 - After a change to the mod: `stop`, then `start`. The game runs the code it was started with.
-- There is no graphics card in the cloud. The game draws some 20 pictures a second there, and hears from
-  its own server up to 3 seconds late. That finds bugs a quick computer hides, and it also fools tests.
+- There is no graphics card in the cloud. The game draws some 30 pictures a second there, and can hear
+  from its own server late: it takes in about one of a mod's messages a picture. Send few, and bundle them. That finds bugs a quick computer hides, and it also fools tests.
   There is no sound either: `ctl status` counts under `heard` what would have been played.
 
 ## On your own PC
@@ -58,8 +58,8 @@ A jet that is let go of flies on by itself, 670 blocks a second, until somebody 
 
 ## Hunting for bugs
 
-- `--jet su57` makes `board`, `model` and `test` take the Su-57 in place of the F-22. After a change to
-  what both share, run the hunt with both, one after the other.
+- `--jet su57` or `--jet f16` makes `board`, `model` and `test` take that jet in place of the F-22. After a
+  change to what they share, run the hunt with all three, one after the other.
 - `$J test list` names the tests. Each has its own runway, never used before. `BUG` is a check that
   failed, `??` a test that could not go on. The command ends with 1 if there was either.
 - **A `BUG` is a suspicion.** Before it is reported, look at the picture, read the code it is about, and
@@ -78,11 +78,12 @@ Compare them with photographs of the real one, change the shape, `stop`, `start`
 
 - `src/craft.rs` holds what differs between jets: a new one is a new `Craft` with its `Frame`. The compiler
   names every place that then has to know it.
-- The shape and what can be hit are a file of its own (`src/su57.rs`; the F-22's are `src/model.rs` and
-  `src/hitbox.rs`), the paint a script (`tools/paint_su57.py`), how it flies `src/rules.rs`, its weapons
+- The shape and what can be hit are a file of its own (`src/f16.rs`, put together with `src/kit.rs`; the F-22's are `src/model.rs`
+  and `src/hitbox.rs`), the paint a script (`tools/paint_f16.py`), how it flies `src/rules.rs`, its weapons
   `src/arms.rs`.
-- It needs an item, a recipe, two pictures and two names: look for `su57` in `assets` and `data`. And a line
+- It needs an item, a recipe, two pictures and two names: look for `f16` in `assets` and `data`. And a line
   in `JETS` in `jet.py`, for the tests.
-- To see the shape without the game: `MF_JET=su57 MF_GEAR=1 MF_DUMP=FILE cargo test dump` writes every quad.
+- To see the shape without the game: `MF_JET=f16 MF_GEAR=1 MF_DUMP=FILE cargo test dump` writes every quad,
+  and `MF_MISSILE=0` its first missile alone.
 - The F-22 stays as it is, unless the owner of the mod asks.
 - Afterwards run the whole of `$J test`, then `cargo test` and `cargo sunrise-mod check`.

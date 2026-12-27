@@ -1,19 +1,21 @@
 categories = ["transportation", "equipment"]
 homepage = "https://github.com/locklockerlc-jpg/Mobile-Fighters"
 issues = "https://github.com/locklockerlc-jpg/Mobile-Fighters/issues"
-summary = "Fly an F-22 Raptor or a Su-57 Felon on a phone or a PC: 670 blocks a second, missiles, stunts, six cameras."
+summary = "Fly an F-22, a Su-57 or an F-16 on a phone or a PC: 670 blocks a second, missiles that bring down buildings, stunts."
 description = """
-**Climb into an F-22 Raptor or a Su-57 Felon and fly it with your thumbs, or with mouse and keyboard.** On a phone the touch buttons turn into jet controls with their own icons while you fly. On a PC a bar at the bottom of the screen shows every key.
+**Climb into an F-22 Raptor, a Su-57 Felon or an F-16 Fighting Falcon and fly it with your thumbs, or with mouse and keyboard.** On a phone the touch buttons turn into jet controls with their own icons while you fly. On a PC a bar at the bottom of the screen shows every key.
 
-## Two jets
+## Three jets
 - **F-22 Raptor.** The fastest, with eight sets of flares, and hard to lock a missile on.
 - **Su-57 Felon.** A little slower, but it turns harder. Take the power off and pull up hard for a Cobra: it stands on its tail, and whoever was behind you flies past. A laser blinds a missile that comes for you, and two brake parachutes stop it on a short runway.
+- **F-16 Fighting Falcon.** The lightest: it rolls the quickest and takes off the soonest. It carries eight missiles in the open under its wings, and you see each one go. Its pod steers a missile to wherever you point on the ground, all the way in.
 
 ## In the air
-- **Very fast.** You start in Realistic, which reaches 670 blocks a second in the F-22, a real Raptor's top speed, and 593 in the Su-57. Slow and Fast are there for landings, stunts and fights near home.
+- **Very fast.** You start in Realistic, which reaches 670 blocks a second in the F-22, a real Raptor's top speed, 593 in the Su-57 and 589 in the F-16. Slow and Fast are there for landings, stunts and fights near home.
 - **It moves with your hand.** Your own phone or PC flies the jet, so nothing gets between your thumb or mouse and the turn.
 - **Two ways to steer.** In Easy the jet banks and flies where you point. In Stunt you roll and loop it by hand.
-- **Weapons.** A cannon, six homing missiles, and flares that draw missiles away. They refill by themselves.
+- **Weapons.** A cannon, six or eight homing missiles, and flares that draw missiles away. They refill by themselves.
+- **Missiles that bring down buildings.** Point at a house and a mark on the ground shows how far it is. The missile goes in through the wall and off in the room behind it. What has nothing left to stand on comes down, whole towers too, in a cloud of dust.
 - **Six cameras.** Chase, Far, Steady, Wing, Front and Fly-by.
 - **Land to the horizon.** The jet outruns the loading of the world, so the same hills, seas and forests are drawn ahead of you until the real blocks are there. That land is only a picture, and never changes your world.
 - **Sound that follows the flight.** The engine, the wind, a boom at the speed of sound, and a cockpit voice that warns you.
@@ -23,7 +25,7 @@ description = """
 After installing, start the game, tap **Options > Mods > Compile**, and then **Restart now**. If Starling can't install it from here, use [these 4 easy steps](https://github.com/locklockerlc-jpg/Mobile-Fighters#-install-on-your-phone): you only copy one link.
 
 ## Your first flight
-1. Take the jet from **Tools & Utilities** in creative, or craft it from three iron blocks, a redstone block, two blaze powder and an ender pearl. For the Su-57, take a block of lapis lazuli in place of the redstone block.
+1. Take the jet from **Tools & Utilities** in creative, or craft it from three iron blocks, a redstone block, two blaze powder and an ender pearl. For the Su-57, take a block of lapis lazuli in place of the redstone block, and for the F-16 a block of copper.
 2. Use it on a long, flat place to park it, then tap or right-click the jet to climb in.
 3. Hold the stick up, or W on a PC, until the nose lifts. Keep holding it for the afterburner.
 4. Drag the screen or move the mouse to steer.
@@ -31,7 +33,7 @@ After installing, start the game, tap **Options > Mods > Compile**, and then **R
 
 The inventory button or key opens the flight menu: speed, controls, camera and smoke. The game remembers your choices, and they are also in **Options > Mods**.
 
-Crashes and missiles break blocks, so keep away from builds you love.
+Crashes and missiles break blocks, and one missile can bring down a house. Keep away from builds you love, or turn that off with `/gamerule mob_griefing false`.
 
 ## Good to know
 - **Keys on a PC:** hold left click for the cannon, right click for a missile, Space for flares, Ctrl for the speed mode, F5 for the camera. Hold V to look around, and hold Shift to eject. You can change them all in the game's own key settings.
@@ -43,7 +45,7 @@ Crashes and missiles break blocks, so keep away from builds you love.
 Inspired by [SKY ACES](https://www.curseforge.com/minecraft/mc-mods/fighter-jets-overhaul) by CobraCanaria8. Go and try it if you play Java Edition! Mobile Fighters is a separate mod and uses none of its files.
 
 ---
-Fan-made, and not connected to SKY ACES, Lockheed Martin, the US Air Force, Sukhoi or the Russian Aerospace Forces. The code, models, paint and sounds were made for this mod with the help of AI. The cockpit voice was made with [Flite](https://github.com/festvox/flite), a free speech program from Carnegie Mellon University.
+Fan-made, and not connected to SKY ACES, Lockheed Martin, the US Air Force, the Polish Air Force, Sukhoi or the Russian Aerospace Forces. The code, models, paint and sounds were made for this mod with the help of AI. The cockpit voice was made with [Flite](https://github.com/festvox/flite), a free speech program from Carnegie Mellon University.
 """
 
 [[screenshots]]
@@ -57,6 +59,14 @@ caption = "The second jet: the Su-57 Felon"
 [[screenshots]]
 path = "page/cobra.jpg"
 caption = "The Su-57 rears up in a Cobra"
+
+[[screenshots]]
+path = "page/f16.jpg"
+caption = "The third jet: the F-16 Fighting Falcon"
+
+[[screenshots]]
+path = "page/strike.jpg"
+caption = "One missile at its foot, and the tower comes down"
 
 [[screenshots]]
 path = "page/stunts.png"

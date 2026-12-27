@@ -28,7 +28,7 @@ pub struct Load {
 
 /// The F-22's: far ahead and far off.
 pub const RAPTOR: Load =
-    Load { missiles: 6, salvos: 8, sees: 200.0, finds: 0.94, keeps: 0.86, locks: [14, 14], burns: 110, turns: 13.0, power: 8.0, pod: false, laser: None };
+    Load { missiles: 6, salvos: 8, sees: 200.0, finds: 0.94, keeps: 0.86, locks: [14, 14], burns: 110, turns: 13.0, power: 8.5, pod: false, laser: None };
 /// The Su-57's: it finds a target 40 degrees off the nose, twice as wide as the F-22, and its missiles
 /// come round harder and hit harder, but do not burn as long.
 pub const FELON: Load =
@@ -36,7 +36,7 @@ pub const FELON: Load =
 
 /// The F-16's: the most, all in the open under its wings, and a pod to guide them to the ground with.
 pub const FALCON: Load =
-    Load { missiles: 8, salvos: 7, sees: 190.0, finds: 0.906, keeps: 0.80, locks: [13, 28], burns: 105, turns: 15.0, power: 7.5, pod: true, laser: None };
+    Load { missiles: 8, salvos: 7, sees: 190.0, finds: 0.906, keeps: 0.80, locks: [13, 28], burns: 105, turns: 15.0, power: 8.5, pod: true, laser: None };
 
 impl Load {
     /// Ticks until something is locked, a jet of kind `on` or anything else.

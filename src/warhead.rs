@@ -100,39 +100,72 @@ pub fn cell(p: P) -> Cell {
 }
 
 /// How far a warhead goes on through what it strikes, and through how many blocks of it at most.
-const PIERCES: f64 = 4.0;
+const PIERCES: f64 = 9.0;
 const WALLS: usize = 2;
+/// How far on into a room it goes off, in tenths of a block.
+const MIDDLE: usize = 30;
+/// How far to the side of its way there may be a room, where it strikes the edge of a floor, or a wall
+/// from high above.
+const BESIDE: f64 = 2.6;
 
-/// Where a warhead goes off that strikes at `at` on its way along `go`: in the room behind the wall,
-/// if there is one, or else just this side of it, where its blast opens out. And what it goes through.
+/// Where a warhead goes off that strikes at `at` on its way along `go`: in the room behind the wall, if
+/// there is one, or in the lowest it gets to through roof and floors. Or else just this side of it,
+/// where its blast opens out. And what it goes through.
 pub fn fuse(site: &Site, at: P, go: P) -> (P, Vec<Cell>) {
     let long = go.iter().map(|v| v * v).sum::<f64>().sqrt().max(1.0e-6);
     let on = |far: f64| -> P { std::array::from_fn(|i| at[i] + go[i] / long * far) };
     let mut holed: Vec<Cell> = Vec::new();
     let mut inside = None;
+    let (mut last, mut high) = (cell(on(-0.1)), at[1]);
     for step in 1..=(PIERCES / 0.1) as usize {
         let p = on(step as f64 * 0.1);
         let c = cell(p);
+        let from = std::mem::replace(&mut last, c);
         match site.at(c) {
             Stuff::Rock | Stuff::Water => break,
             Stuff::Air => {
-                if !holed.is_empty() {
-                    inside = Some((p, holed.len()));
+                if inside.is_none_or(|(_, n, _)| n < holed.len()) && !holed.is_empty() {
+                    inside = Some((p, holed.len(), step));
+                    high = p[1];
+                } else if let Some((at, _, since)) = &mut inside
+                    && step - *since <= MIDDLE
+                    && high - p[1] < 1.0
+                {
+                    // On to the middle, but not out again through a window.
+                    *at = p;
                 }
             }
             _ if holed.contains(&c) => {}
-            // The far wall of the room, or too thick a one.
-            _ if inside.is_some() || holed.len() >= WALLS => break,
+            // Too thick a one, or the far wall of the room. Through its floor it goes.
+            _ if holed.len() >= WALLS || inside.is_some() && [from[0], from[1] - 1, from[2]] != c => break,
             _ => holed.push(c),
         }
     }
-    match inside {
-        Some((p, n)) => {
-            holed.truncate(n);
-            (p, holed)
-        }
-        None => (on(-0.4), Vec::new()),
+    if let Some((p, n, _)) = inside {
+        holed.truncate(n);
+        return (p, holed);
     }
+    // The nearest room to where it sticks, on the far side of what it struck.
+    let into = on(1.2);
+    let mut beside: Option<(f64, P)> = None;
+    if site.at(cell(on(0.1))).stands() {
+        let middle = cell(into);
+        for n in 0..125 {
+            let c: Cell = [middle[0] + n % 5 - 2, middle[1] + n / 25 - 2, middle[2] + n / 5 % 5 - 2];
+            let p = c.map(|v| f64::from(v) + 0.5);
+            let far = (0..3).map(|i| (p[i] - into[i]).powi(2)).sum::<f64>().sqrt();
+            let behind = (0..3).map(|i| (p[i] - at[i]) * go[i] / long).sum::<f64>();
+            if far < BESIDE && behind > 0.9 && site.at(c) == Stuff::Air && roofed(site, c) && beside.is_none_or(|b| far < b.0) {
+                beside = Some((far, p));
+            }
+        }
+    }
+    beside.map_or_else(|| (on(-0.4), Vec::new()), |(_, p)| (p, holed))
+}
+
+/// Whether there is something over it, as in a room.
+fn roofed(site: &Site, [x, y, z]: Cell) -> bool {
+    (y + 1..=site.top()).any(|y| site.at([x, y, z]).stands())
 }
 
 /// The same numbers for the same place.
@@ -489,5 +522,32 @@ mod tests {
             strike(&site, [-4.0, 66.5, 0.5], [4.5, 0.0, 0.0], 9.0);
         }
         println!("{:?} each", began.elapsed() / 10);
+    }
+
+    #[test]
+    fn a_big_house_is_hurt_wherever_it_is_struck_and_from_wherever() {
+        // Of brick, 11 by 11 and 9 high, with a wooden floor half way up.
+        let big = |[x, y, z]: Cell| {
+            let within = x.abs() <= 5 && (64..=72).contains(&y) && (0..=10).contains(&z);
+            let skin = x.abs() == 5 || y == 64 || y == 72 || z == 0 || z == 10;
+            within.then_some(if skin { STONE } else if y == 68 { WOOD } else { Stuff::Air }).filter(|s| s.stands())
+        };
+        let ground = Stuff::of(0.5, true, false);
+        let (mut sum, mut n) = (0.0, 0.0);
+        for (dive, high) in [0.0_f64, 12.0, 25.0, 45.0, 60.0, 88.0].into_iter().flat_map(|d| (0..7).map(move |h| (d, f64::from(h)))) {
+            let (down, on) = dive.to_radians().sin_cos();
+            // At the front wall, or down on the roof.
+            let first = if dive > 80.0 { [1.5, 73.5, 2.5 + high] } else { [1.5, 65.5 + high + down, -on] };
+            let way = |far: f64| -> P { [first[0], first[1] - down * far, first[2] + on * far] };
+            let at = (0..200).map(|i| way(f64::from(i) * 0.05)).find(|p| big(cell(*p)).is_some()).unwrap();
+            let site = Site::read(cell(at), |c| big(c).unwrap_or(if c[1] < 64 { ground } else { Stuff::Air }));
+            let (_, broken, falls) = strike(&site, at, [0.0, -down, on], 8.5);
+            let all = (0..site.cells.len()).filter(|n| big(place(site.from, *n)).is_some()).count();
+            let gone = broken.iter().chain(&falls).filter(|c| big(**c).is_some()).count();
+            let part = gone as f64 / all as f64;
+            assert!(part > 0.25, "{part:.2} of it is gone, at a dive of {dive}, {high} up");
+            (sum, n) = (sum + part, n + 1.0);
+        }
+        assert!(sum / n > 0.7, "{:.2}", sum / n);
     }
 }

@@ -29,14 +29,16 @@ cargo test                # flies the jet without the game: over 150 small tests
 | `src/camera.rs` | The six cameras |
 | `src/ui.rs` | The jet buttons, the flight menu and the radar scope |
 | `src/desk.rs` | What is different on a PC: the mouse, the keys and their names |
-| `src/arms.rs` | Missiles, flares and the laser |
+| `src/arms.rs` | Missiles on their way, flares and the laser |
+| `src/warhead.rs`, `src/strike.rs` | What a missile breaks, and how a building comes down |
 | `src/show.rs`, `src/brush.rs`, `src/effects.rs` | Flames, trails, clouds and explosions |
 | `src/land.rs`, `src/radar.rs` | The land ahead of the loaded world, and the terrain radar |
 | `src/voice.rs` | What the jet sounds like |
 | `src/craft.rs` | What differs between the jets. A new one starts here |
-| `src/model.rs`, `src/su57.rs` | The shapes of the F-22 and the Su-57 |
+| `src/model.rs`, `src/su57.rs`, `src/f16.rs` | The shapes of the F-22, the Su-57 and the F-16 |
+| `src/kit.rs` | What the shapes of the newer jets are put together from |
 | `src/lib.rs` | Everything that touches the game |
-| `tools/paint.py`, `tools/paint_su57.py`, `tools/sounds.py` | Paint the jets and make every sound |
+| `tools/paint.py`, `tools/paint_su57.py`, `tools/paint_f16.py`, `tools/sounds.py` | Paint the jets and make every sound |
 
 ### Please keep to these
 

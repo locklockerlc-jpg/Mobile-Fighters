@@ -2,9 +2,11 @@
 
 What is new in each version, newest first.
 
-## Not released yet
+## 2.2.0
 
-**A second jet: the Su-57 Felon**
+**Two more jets, and missiles that bring down buildings.**
+
+**The Su-57 Felon**
 
 - Its own shape, digital camouflage, cockpit, wheels, flames and place in the bag. Craft it like the F-22, with a block of lapis lazuli in place of the redstone block.
 - It is slower than the F-22 (593 blocks a second in place of 670), and turns harder.
@@ -14,7 +16,28 @@ What is new in each version, newest first.
 - Its missiles lock on far off to the side and turn harder, but burn out sooner. Its cannon hits harder and reaches further. It carries six sets of flares, and the F-22 eight.
 - Its nozzles, flaps and tails move with the way you fly.
 
-The F-22 flies, looks and sounds as before.
+**The F-16 Fighting Falcon**
+
+- Its own shape, a paint in two greys with the red and white squares of the Polish Air Force, a bubble canopy, and one engine. Craft it with a block of copper in the middle.
+- The lightest of the three: it rolls the quickest and takes off the soonest. It reaches 589 blocks a second.
+- **Eight missiles** hang in the open under its wings, and you see each one go.
+- **The pod** steers a missile on the ground: it goes wherever your crosshair is, all the way in.
+
+**New missiles, for every jet**
+
+- **They destroy buildings.** A missile goes in through the wall and off in the room behind it. From above it goes through the roof to the lowest room. One can wreck a house.
+- **Buildings come down.** What has nothing left to stand on falls, storey by storey, in a cloud of dust. A tower that is hit at its foot comes down whole.
+- **A mark on the ground** shows what your missile will hit, and how far it is.
+- Each jet has missiles of its own shape, and those of the Su-57 have the biggest blast.
+- A missile that goes off near a jet damages it, less the further away it is.
+- New sounds for the hit and for a building that comes down. The voice calls "Rifle!" for a missile at the ground.
+- The game rule `mob_griefing` still says whether anything may break.
+
+**Faster word from the world**
+
+- On a phone or PC that draws few pictures a second, news of hits, damage and warnings could come seconds late. Now it comes much sooner.
+
+The F-22 flies and looks as before. Only its missiles are new.
 
 **Fixed**
 
