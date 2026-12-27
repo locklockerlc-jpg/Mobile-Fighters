@@ -2,7 +2,7 @@
 
 What is new in each version, newest first.
 
-## 2.2.0
+## 2.2.0 (27 December 2026)
 
 **Two more jets, and missiles that bring down buildings.**
 
