@@ -35,10 +35,10 @@ cargo test                # flies the jet without the game: over 150 small tests
 | `src/land.rs`, `src/radar.rs` | The land ahead of the loaded world, and the terrain radar |
 | `src/voice.rs` | What the jet sounds like |
 | `src/craft.rs` | What differs between the jets. A new one starts here |
-| `src/model.rs`, `src/su57.rs`, `src/f16.rs` | The shapes of the F-22, the Su-57 and the F-16 |
+| `src/model.rs`, `src/su57.rs`, `src/f16.rs`, `src/sr71.rs` | The shapes of the F-22, the Su-57, the F-16 and the SR-71 |
 | `src/kit.rs` | What the shapes of the newer jets are put together from |
 | `src/lib.rs` | Everything that touches the game |
-| `tools/paint.py`, `tools/paint_su57.py`, `tools/paint_f16.py`, `tools/sounds.py` | Paint the jets and make every sound |
+| `tools/paint.py`, `tools/paint_su57.py`, `tools/paint_f16.py`, `tools/paint_sr71.py`, `tools/sounds.py` | Paint the jets and make every sound |
 
 ### Please keep to these
 

@@ -1,20 +1,21 @@
 categories = ["transportation", "equipment"]
 homepage = "https://github.com/locklockerlc-jpg/Mobile-Fighters"
 issues = "https://github.com/locklockerlc-jpg/Mobile-Fighters/issues"
-summary = "Fly an F-22, a Su-57 or an F-16 on a phone or a PC: 670 blocks a second, missiles that bring down buildings, stunts."
+summary = "Fly an F-22, Su-57, F-16 or SR-71 on a phone or a PC: up to 980 blocks a second, missiles that bring down buildings."
 description = """
-**Climb into an F-22 Raptor, a Su-57 Felon or an F-16 Fighting Falcon and fly it with your thumbs, or with mouse and keyboard.** On a phone the touch buttons turn into jet controls with their own icons while you fly. On a PC a bar at the bottom of the screen shows every key.
+**Climb into an F-22 Raptor, a Su-57 Felon, an F-16 Fighting Falcon or an SR-71 Blackbird and fly it with your thumbs, or with mouse and keyboard.** On a phone the touch buttons turn into jet controls with their own icons while you fly. On a PC a bar at the bottom of the screen shows every key.
 
-## Three jets
-- **F-22 Raptor.** The fastest, with eight sets of flares, and hard to lock a missile on.
+## Four jets
+- **F-22 Raptor.** The fastest fighter, with eight sets of flares, and hard to lock a missile on.
 - **Su-57 Felon.** A little slower, but it turns harder. Take the power off and pull up hard for a Cobra: it stands on its tail, and whoever was behind you flies past. A laser blinds a missile that comes for you, and two brake parachutes stop it on a short runway.
 - **F-16 Fighting Falcon.** The lightest: it rolls the quickest and takes off the soonest. It carries eight missiles in the open under its wings, and you see each one go. Its pod steers a missile to wherever you point on the ground, all the way in.
+- **SR-71 Blackbird.** By far the fastest, and like the real one it carries no weapons: it outruns missiles in place of firing them. It starts off slowly and pushes harder the faster it goes, turns the widest, sees the furthest on its scope, and stops with one big brake parachute.
 
 ## In the air
-- **Very fast.** You start in Realistic, which reaches 670 blocks a second in the F-22, a real Raptor's top speed, 593 in the Su-57 and 589 in the F-16. Slow and Fast are there for landings, stunts and fights near home.
+- **Very fast.** You start in Realistic, which reaches 980 blocks a second in the SR-71, 670 in the F-22, 593 in the Su-57 and 589 in the F-16. The first two are the real jets' top speeds. Slow and Fast are there for landings, stunts and fights near home.
 - **It moves with your hand.** Your own phone or PC flies the jet, so nothing gets between your thumb or mouse and the turn.
 - **Two ways to steer.** In Easy the jet banks and flies where you point. In Stunt you roll and loop it by hand.
-- **Weapons.** A cannon, six or eight homing missiles, and flares that draw missiles away. They refill by themselves.
+- **Weapons.** A cannon, six or eight homing missiles, and flares that draw missiles away. They refill by themselves. The SR-71 has only the flares.
 - **Missiles that bring down buildings.** Point at a house and a mark on the ground shows how far it is. The missile goes in through the wall and off in the room behind it. What has nothing left to stand on comes down, whole towers too, in a cloud of dust.
 - **Six cameras.** Chase, Far, Steady, Wing, Front and Fly-by.
 - **Land to the horizon.** The jet outruns the loading of the world, so the same hills, seas and forests are drawn ahead of you until the real blocks are there. That land is only a picture, and never changes your world.
@@ -25,7 +26,7 @@ description = """
 After installing, start the game, tap **Options > Mods > Compile**, and then **Restart now**. If Starling can't install it from here, use [these 4 easy steps](https://github.com/locklockerlc-jpg/Mobile-Fighters#-install-on-your-phone): you only copy one link.
 
 ## Your first flight
-1. Take the jet from **Tools & Utilities** in creative, or craft it from three iron blocks, a redstone block, two blaze powder and an ender pearl. For the Su-57, take a block of lapis lazuli in place of the redstone block, and for the F-16 a block of copper.
+1. Take the jet from **Tools & Utilities** in creative, or craft it from three iron blocks, a redstone block, two blaze powder and an ender pearl. For the Su-57, take a block of lapis lazuli in place of the redstone block, for the F-16 a block of copper, and for the SR-71 a block of coal.
 2. Use it on a long, flat place to park it, then tap or right-click the jet to climb in.
 3. Hold the stick up, or W on a PC, until the nose lifts. Keep holding it for the afterburner.
 4. Drag the screen or move the mouse to steer.
@@ -63,6 +64,10 @@ caption = "The Su-57 rears up in a Cobra"
 [[screenshots]]
 path = "page/f16.jpg"
 caption = "The third jet: the F-16 Fighting Falcon"
+
+[[screenshots]]
+path = "page/sr71.jpg"
+caption = "The fourth jet: the SR-71 Blackbird"
 
 [[screenshots]]
 path = "page/strike.jpg"

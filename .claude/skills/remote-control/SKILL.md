@@ -54,12 +54,13 @@ Keys: W faster, S slower and brakes, A and D roll, left click cannon, right clic
 Ctrl speed mode, F5 camera, V look round, R smoke, B Easy or Stunt, E flight menu, Shift held: out.
 `steer` is the mouse, in degrees. Weapons are locked while the jet stands still.
 
-A jet that is let go of flies on by itself, 670 blocks a second, until somebody ends it.
+A jet that is let go of flies on by itself, 670 blocks a second or more, until somebody ends it.
 
 ## Hunting for bugs
 
-- `--jet su57` or `--jet f16` makes `board`, `model` and `test` take that jet in place of the F-22. After a
-  change to what they share, run the hunt with all three, one after the other.
+- `--jet su57`, `--jet f16` or `--jet sr71` makes `board`, `model` and `test` take that jet in place of the F-22. After a
+  change to what they share, run the hunt with all four, one after the other. The SR-71 has no weapons, so the tests
+  that need one leave it out.
 - `$J test list` names the tests. Each has its own runway, never used before. `BUG` is a check that
   failed, `??` a test that could not go on. The command ends with 1 if there was either.
 - **A `BUG` is a suspicion.** Before it is reported, look at the picture, read the code it is about, and
@@ -85,5 +86,7 @@ Compare them with photographs of the real one, change the shape, `stop`, `start`
   in `JETS` in `jet.py`, for the tests.
 - To see the shape without the game: `MF_JET=f16 MF_GEAR=1 MF_DUMP=FILE cargo test dump` writes every quad,
   and `MF_MISSILE=0` its first missile alone.
+- The game leaves out every picture that is wider than 1024 or higher than 512, and what it is on is not
+  drawn at all. The SR-71's paint is larger, so it comes in quarters (`Craft::painted`).
 - The F-22 stays as it is, unless the owner of the mod asks.
 - Afterwards run the whole of `$J test`, then `cargo test` and `cargo sunrise-mod check`.

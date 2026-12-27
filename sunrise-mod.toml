@@ -1,7 +1,7 @@
 id = "mobile_fighters"
 name = "Mobile Fighters"
-version = "2.2.0"
-description = "Fly an F-22 Raptor, a Su-57 Felon or an F-16 Falcon on a phone or a PC, at up to 670 blocks a second: missiles that bring down buildings, flares, cannon, six cameras."
+version = "2.3.0"
+description = "Fly an F-22 Raptor, Su-57 Felon, F-16 Falcon or SR-71 Blackbird on a phone or a PC, at up to 980 blocks a second: missiles that bring down buildings, flares, six cameras."
 authors = ["looblca"]
 license = "MIT"
 license_url = "https://github.com/locklockerlc-jpg/Mobile-Fighters/blob/main/LICENSE"

@@ -4,7 +4,7 @@
 
 # Mobile Fighters
 
-### Fly an F-22 Raptor, a Su-57 Felon or an F-16 Fighting Falcon in Minecraft, on your phone or your PC.
+### Fly an F-22 Raptor, a Su-57 Felon, an F-16 Fighting Falcon or an SR-71 Blackbird in Minecraft, on your phone or your PC.
 
 **For Starling and Sunrise.<br>Not for Java or Bedrock.**
 
@@ -16,7 +16,7 @@
 
 670 blocks a second, filmed in the real game.
 
-[![Version 2.2.0](https://img.shields.io/badge/version-2.2.0-2fb7ff?style=for-the-badge)](CHANGELOG.md)
+[![Version 2.3.0](https://img.shields.io/badge/version-2.3.0-2fb7ff?style=for-the-badge)](CHANGELOG.md)
 ![Minecraft 26.3](https://img.shields.io/badge/minecraft-26.3-3f8f3a?style=for-the-badge)
 ![Phone: Starling](https://img.shields.io/badge/phone-Starling-8a4bd6?style=for-the-badge)
 ![PC: Sunrise](https://img.shields.io/badge/pc-Sunrise-e8743b?style=for-the-badge)
@@ -90,7 +90,7 @@ Tap **Restart now**. That's all! Now [get your jet and take off](#-your-first-fl
 You need the [Sunrise launcher](https://playsunrise.net/download) for Windows, Mac or Linux, and a Microsoft account that
 owns Minecraft: Java Edition. Sunrise is that game, rewritten in Rust. The mod does not run in the normal Java Edition.
 
-1. Download [**mobile-fighters-2.2.0-pc.smod**](https://github.com/locklockerlc-jpg/Mobile-Fighters/raw/downloads/mobile-fighters-2.2.0-pc.smod).
+1. Download [**mobile-fighters-2.3.0-pc.smod**](https://github.com/locklockerlc-jpg/Mobile-Fighters/raw/downloads/mobile-fighters-2.3.0-pc.smod).
 2. In Sunrise's launcher, open **Mods > Installed > Add from source**, and pick the file. The launcher warns about every
    mod that is not from its store: choose **Install unreviewed mod**.
 3. Turn the mod on, and choose **Build**. The first time takes a few minutes. Then play!
@@ -117,12 +117,12 @@ owns Minecraft: Java Edition. Sunrise is that game, rewritten in Rust. The mod d
 
 ## ✨ What's in it
 
-- ✈️ **Three jets.** The F-22 Raptor is the fastest, the Su-57 Felon turns the hardest, and the F-16 Fighting Falcon rolls the quickest and carries the most missiles. [Compare them](#three-jets).
-- ⚡ **Very fast.** Up to 670 blocks a second. That is a real F-22's top speed.
+- ✈️ **Four jets.** The F-22 Raptor is the fastest fighter, the Su-57 Felon turns the hardest, and the F-16 Fighting Falcon rolls the quickest and carries the most missiles. The SR-71 Blackbird has no weapons, and outruns them all. [Compare them](#four-jets).
+- ⚡ **Very fast.** Up to 980 blocks a second in the SR-71 and 670 in the F-22. Those are the real jets' top speeds.
 - 📱💻 **Phone and PC.** Thumbs on one, mouse and keyboard on the other. It is the same mod.
 - 🕹️ **Two ways to steer.** In **Easy** the jet flies where you point. In **Stunt** you roll and loop it by hand.
 - 🌍 **Land to the horizon.** The jet outruns the loading of the world, so the hills, seas and forests ahead are drawn before their blocks arrive.
-- 🚀 **Weapons.** A cannon, six or eight homing missiles, and flares. They refill by themselves.
+- 🚀 **Weapons.** A cannon, six or eight homing missiles, and flares. They refill by themselves. The SR-71 has only the flares.
 - 🏚️ **Missiles that bring down buildings.** One can wreck a house, and a tower that is hit at its foot [comes down whole](#bring-down-a-building).
 - 💥 **Explosions** that light up the land and leave a crater.
 - 🔊 **Sound that follows the flight.** The engine, the wind, a sonic boom, and a cockpit voice that shouts "Pull up!"
@@ -133,28 +133,29 @@ owns Minecraft: Java Edition. Sunrise is that game, rewritten in Rust. The mod d
 
 In blocks a second:
 
-| Mode | F-22 | Su-57 | F-16 | Good for |
-|---|---|---|---|---|
-| Slow | 26 | 25 | 26 | Learning, and landing |
-| Fast | 72 | 68 | 70 | Stunts and fights near home |
-| **Realistic** (you start here) | **670** | **593** | **589** | Crossing the world |
-| Realistic + radar | 670 | 593 | 589 | The same, with a radar that holds you clear of the ground |
+| Mode | F-22 | Su-57 | F-16 | SR-71 | Good for |
+|---|---|---|---|---|---|
+| Slow | 26 | 25 | 26 | 28 | Learning, and landing |
+| Fast | 72 | 68 | 70 | 88 | Stunts and fights near home |
+| **Realistic** (you start here) | **670** | **593** | **589** | **980** | Crossing the world |
+| Realistic + radar | 670 | 593 | 589 | 980 | The same, with a radar that holds you clear of the ground |
 
-### Three jets
+### Four jets
 
 <div align="center">
+<img src="page/sr71.jpg" alt="The long black SR-71 in the air with both afterburners on" width="100%">
 <img src="page/f16.jpg" alt="The F-16 in two greys with red and white squares, missiles under its wings" width="100%">
 <img src="page/su57.jpg" alt="The Su-57 in grey digital camouflage, with its afterburners on" width="400">
 <img src="page/cobra.jpg" alt="The Su-57 stands on its tail in a Cobra, with clouds over its wings" width="400">
 </div>
 
-| | F-22 Raptor | Su-57 Felon | F-16 Fighting Falcon |
-|---|---|---|---|
-| Best at | Speed, and staying unseen | Turning, and tricks | Rolling, a quick take-off, and hitting the ground |
-| Cannon | Many small hits | Fewer, harder hits that reach further | Many small hits |
-| Missiles | Six. They burn longest | Six. They turn hardest, lock on far off to the side, and have the biggest blast | Eight, and you can steer them on the ground |
-| Flares | Eight sets | Six sets | Seven sets |
-| Landing | Wheel brakes | Two brake parachutes: hold the stick down, or S, on the runway | Wheel brakes |
+| | F-22 Raptor | Su-57 Felon | F-16 Fighting Falcon | SR-71 Blackbird |
+|---|---|---|---|---|
+| Best at | Speed, and staying unseen | Turning, and tricks | Rolling, a quick take-off, and hitting the ground | The highest speed by far, and seeing far |
+| Cannon | Many small hits | Fewer, harder hits that reach further | Many small hits | None |
+| Missiles | Six. They burn longest | Six. They turn hardest, lock on far off to the side, and have the biggest blast | Eight, and you can steer them on the ground | None |
+| Flares | Eight sets | Six sets | Seven sets | Eight sets |
+| Landing | Wheel brakes | Two brake parachutes: hold the stick down, or S, on the runway | Wheel brakes | One big brake parachute, the same way |
 
 **Only the Su-57 can do these:**
 
@@ -167,7 +168,15 @@ In blocks a second:
 - 🎯 **The pod.** Once a missile is on its way to the ground, it goes wherever your crosshair is on the ground now, all
   the way in. Move the crosshair, and the missile follows.
 
-The F-22 has a trick of its own: the other two need twice as long to lock a missile on it.
+**The SR-71 is not a fighter.** Like the real one it carries no weapon at all, so its missile and cannon buttons are gone.
+
+- 🏁 **It outruns missiles.** At its top speed no missile in the mod can catch it from behind.
+- 🔥 **Its engines wake up late.** It starts off slowly, and pushes harder and harder the faster it goes. A green flash
+  lights the afterburners.
+- ↩️ **It needs room.** It is the longest jet, at 28 blocks. It turns the widest and rolls the slowest, so begin your turns early.
+- 📡 **It sees the furthest.** Its round scope shows what is up to 270 blocks away. The others' reach 150 to 175.
+
+The F-22 has a trick of its own: the others need twice as long to lock a missile on it.
 
 ### Bring down a building
 
@@ -194,7 +203,7 @@ Point the crosshair at a building. When it is near enough, a mark appears on it 
    </table>
 
    That is the F-22. For the **Su-57**, put a block of lapis lazuli in the middle in place of the redstone block, and for the
-   **F-16** a block of copper.
+   **F-16** a block of copper. The **SR-71** takes a block of coal.
 
 2. **Park it** on a long, flat place, and tap or right-click the jet to climb in.
 3. **Hold the stick up,** or W on a PC. The nose lifts by itself when you are fast enough.

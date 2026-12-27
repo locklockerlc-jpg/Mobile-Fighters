@@ -13,8 +13,8 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from plans import R, Plan, chord, cloud, flat, lay, mix, petals
 
 A = pathlib.Path("assets/mobile_fighters/textures")
-SKIN, WING, FLAPS, BELOW = (61, 62, 67), (68, 69, 74), (80, 81, 86), (70, 71, 76)
-SEAM, FAINT, GROOVE, BLACK = (33, 34, 38), (46, 47, 52), (52, 53, 58), (20, 21, 24)
+SKIN, WING, FLAPS, BELOW = (69, 70, 75), (77, 78, 83), (92, 93, 98), (84, 85, 90)
+SEAM, FAINT, GROOVE, BLACK = (35, 36, 40), (50, 51, 56), (58, 59, 64), (20, 21, 24)
 RED, BLUE, WHITE, STRIPE = (172, 52, 54), (38, 62, 122), (222, 223, 222), (188, 62, 48)
 T, W = 36.6, 48.0  # texels for a block along the body and across it
 NOSE_TO, HINGE = 27.65, 23.73
@@ -90,7 +90,7 @@ def zigzag(plan, near, far, n, color=FAINT, width=0.024, close=True):
         plan.line(list(near), color, width)
 
 
-def grooves(plan, pts, each=0.068, dark=GROOVE, light=(79, 80, 85)):
+def grooves(plan, pts, each=0.068, dark=GROOVE, light=(90, 91, 96)):
     """Corrugated skin: fine waves along the jet, which gave with the heat."""
     mask = Image.new("L", plan.im.size)
     ImageDraw.Draw(mask).polygon(plan.p(pts), fill=255)
@@ -154,7 +154,7 @@ def wings(plan, base, flaps):
 
 
 wings(top, WING, FLAPS)
-soft(top, [(-0.5, 0), (0.5, 0), (0.62, 3), (0.62, 24), (0.3, 27.8), (-0.3, 27.8), (-0.62, 24), (-0.62, 3)], (72, 73, 78), 0.7, 0.16)
+soft(top, [(-0.5, 0), (0.5, 0), (0.62, 3), (0.62, 24), (0.3, 27.8), (-0.3, 27.8), (-0.62, 24), (-0.62, 3)], (82, 83, 88), 0.7, 0.16)
 
 
 def above(m, s):
@@ -216,7 +216,7 @@ mark(top, text("USAF", 0.46), (5.36, 22.82), -118)
 
 # ---------------------------------------------------------------------------------- from below
 low = Plan((-7.2, 7.2), (0, 27.8), BELOW)
-wings(low, (74, 75, 80), (84, 85, 90))
+wings(low, (88, 89, 94), (99, 100, 105))
 
 
 def under(m, s):
@@ -235,7 +235,7 @@ def under(m, s):
         low.box(sorted(v for v, _ in m([(x - w / 2, 0), (x + w / 2, 0)])), (a, a + h), (30, 34, 42) if x > 0.5 else BLACK)
     # The bays of the wheels: one under the nose, and one on either side from the leg in to the body.
     ln([(0.0, 6.14), (0.36, 6.14), (0.36, 7.90), (0.0, 7.90)], SEAM, 0.034)
-    low.fill(m([(0.72, 16.96), (2.06, 16.96), (2.06, 18.18), (0.72, 18.18)]), (74, 75, 80))
+    low.fill(m([(0.72, 16.96), (2.06, 16.96), (2.06, 18.18), (0.72, 18.18)]), (88, 89, 94))
     ln([(0.04, 16.92), (0.86, 16.92), (0.86, 18.22), (0.04, 18.22), (0.04, 16.92)], SEAM, 0.030)
     ln([(0.86, 16.96), (2.08, 16.96), (2.08, 18.18), (0.86, 18.18)], SEAM, 0.034)
 
@@ -255,7 +255,7 @@ for _ in range(46):
 
 # -------------------------------------------------------------------------------- from the side
 side = Plan((0, 27.8), (-1.2, 0.7), SKIN)  # along to the right, height down
-soft(side, [(0, -0.2), (3, 0.05), (13, 0.05), (27, -0.2), (27.8, 0.7), (0, 0.7)], (50, 51, 56), 0.8, 0.10)
+soft(side, [(0, -0.2), (3, 0.05), (13, 0.05), (27, -0.2), (27.8, 0.7), (0, 0.7)], (60, 61, 66), 0.8, 0.10)
 for a in (5.71, 7.53, 9.34, 11.05, 12.85, 15.8, 19.4, 22.4, 25.1, 26.6):
     side.line([(a, -1.2), (a, 0.7)], SEAM if a < 13 else FAINT, 0.026)
 side.box((2.44, 2.70), (-1.2, 0.7), (45, 46, 51))
@@ -294,9 +294,9 @@ E = 0.33
 eng = Plan((0, 18 * E), (14.45, 24.05), SKIN)
 at = lambda deg: float(np.interp(deg % 360 if deg != 360 else 360, ROUND, np.arange(19))) * E
 half = [(0, 0), (at(105), 0)]
-soft(eng, [(0, 14), (at(44), 14), (at(44), 25), (0, 25)], (74, 75, 80), 0.6, 0.2)
-soft(eng, [(at(320), 14), (18 * E, 14), (18 * E, 25), (at(320), 25)], (74, 75, 80), 0.6, 0.2)
-soft(eng, [(at(116), 14), (at(250), 14), (at(250), 25), (at(116), 25)], (66, 67, 71), 0.8, 0.2)
+soft(eng, [(0, 14), (at(44), 14), (at(44), 25), (0, 25)], (84, 85, 90), 0.6, 0.2)
+soft(eng, [(at(320), 14), (18 * E, 14), (18 * E, 25), (at(320), 25)], (84, 85, 90), 0.6, 0.2)
+soft(eng, [(at(116), 14), (at(250), 14), (at(250), 25), (at(116), 25)], (80, 81, 85), 0.8, 0.2)
 soft(eng, [(at(250), 15.4), (at(285), 15.4), (at(285), 24.6), (at(250), 24.6)], BLACK, 0.45, 0.09)
 for a in (15.05, 15.80, 16.95, 18.24, 20.02, 21.34, 22.39, 23.00, 23.40, 23.54, 23.90):
     eng.line([(0, a), (18 * E, a)], SEAM, 0.028)
@@ -335,10 +335,10 @@ for s in (1, -1):
     engines.append(plan)
 
 # -------------------------------------------------------------------------------------- the fins
-fin = Plan((20.4, 25.5), (0, 2.24), (62, 63, 67))  # along to the right, down from the tip
+fin = Plan((20.4, 25.5), (0, 2.24), (72, 73, 77))  # along to the right, down from the tip
 rows = [(-c[0], *c[1:]) for c in FIN]
 edge = [(f, 3.2 - h) for h, f, b in FIN]
-fin.fill([*edge, *[(x + 0.55, y) for x, y in edge[::-1]]], (68, 69, 73))
+fin.fill([*edge, *[(x + 0.55, y) for x, y in edge[::-1]]], (79, 80, 84))
 zigzag(fin, [(22.63 + 0.52, 0.0), (21.156 + 0.52, 1.58)], [(22.63 + 0.05, 0.0), (21.156 + 0.05, 1.58)], 6)
 fin.line(edge, (42, 43, 47), 0.07)
 fin.line([(24.40, 0), (24.40, 1.58)], FAINT, 0.022)

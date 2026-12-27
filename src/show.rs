@@ -262,7 +262,7 @@ impl Show {
         if let Some([r, g, bl]) = j.look().lights.filter(|_| lit) {
             for t in j.thrust.into_iter().flatten() {
                 let (root, back) = (j.on(t.root), j.way(t.back));
-                for (far, size, life) in [(0.4, 3.4, 9.0), (2.2, 2.8, 7.5), (4.4, 2.0, 6.0)] {
+                for (far, size, life) in [(0.8, 5.2, 16.0), (3.4, 4.6, 14.0), (6.4, 3.6, 12.0)] {
                     let p = Puff { kind: Kind::Glow, at: add(root, back, far), go: j.go, drag: 0.0, rise: 0.0, born: time, life, size: [size, size * 1.25], tint: [r, g, bl, 1.0], seed: 0, spin: 0.0 };
                     self.puff(p);
                 }
@@ -796,7 +796,7 @@ mod tests {
                 s.step(f64::from(n) * 0.5, &[j], &[]);
                 green = green.max(s.puffs.iter().filter(|p| p.kind == Kind::Glow && p.tint[1] > p.tint[0]).count());
                 // Not again while it burns.
-                assert!(n < 45 || s.puffs.iter().all(|p| p.kind != Kind::Glow));
+                assert!(n < 54 || s.puffs.iter().all(|p| p.kind != Kind::Glow));
             }
             assert_eq!(green > 0, craft == Craft::Blackbird, "{craft:?}: {green}");
         }

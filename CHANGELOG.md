@@ -2,6 +2,21 @@
 
 What is new in each version, newest first.
 
+## 2.3.0 (not released yet)
+
+**A fourth jet: the SR-71 Blackbird.**
+
+- Its own shape, true to scale with the others: 28 blocks long, with sharp edges along its body, two engines with spikes in front, and fins that lean in. Dark blue-black paint with red lines and white markings, a cockpit for two, wheels, flames, and its own place in the bag. Craft it like the F-22, with a block of coal in place of the redstone block.
+- **By far the fastest.** It reaches 980 blocks a second, which is the real one's top speed. The F-22 reaches 670.
+- **No weapons,** like the real one: no missiles and no cannon, and no buttons for them. It carries eight sets of flares, and at its top speed no missile can catch it from behind.
+- **Its engines wake up late.** It starts off slowly, and pushes harder the faster it goes. A green flash lights the afterburners, and their long flames carry bright knots.
+- It turns the widest and rolls the slowest, so begin your turns early.
+- Its round scope reaches further than that of any other jet.
+- One big brake parachute stops it on the runway.
+- The cameras stand further back, so that all of it fits in the picture.
+
+The F-22, the Su-57 and the F-16 fly and look as before.
+
 ## 2.2.0 (27 December 2026)
 
 **Two more jets, and missiles that bring down buildings.**

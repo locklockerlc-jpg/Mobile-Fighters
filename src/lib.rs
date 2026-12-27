@@ -2478,6 +2478,7 @@ impl Mod {
             () if !now.gear && now.stalling => (stall.as_str(), 1.3, 0xFFFF5050),
             () if c.changed.1 > 0 => (c.changed.0, 1.2, 0xFFFFE060),
             () if c.announce > 0 => (mode.name, 1.5, 0xFFFFE060),
+            () if now.chutes && now.craft == Craft::Blackbird => ("BRAKE PARACHUTE", 1.1, 0xFF66FF88),
             () if now.chutes => ("BRAKE PARACHUTES", 1.1, 0xFF66FF88),
             () if now.gear && now.speed < 0.05 => (start.as_str(), 1.0, 0xFFE9FFF0),
             () if now.gear && f64::from(now.speed) >= mode.takeoff => ("PULL UP TO TAKE OFF", 1.2, 0xFFFFE060),

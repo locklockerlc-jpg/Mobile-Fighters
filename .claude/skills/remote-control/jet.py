@@ -39,6 +39,8 @@ JETS = {
 JET, SPEEDS = JETS[os.environ.get("MF_JET", "f22")]
 # For pictures: how much further off a longer jet is seen from, how far ahead its middle is, and its cockpit.
 SIZES = {"mobile_fighters:sr71": (1.6, 2.8, 12.7)}
+# These have no weapon, and the tests that need one leave them out.
+UNARMED = {"mobile_fighters:sr71"}
 RELEASES = "https://github.com/sunrise-org/sunrise/releases/download"
 LINUX = "x86_64-unknown-linux-gnu"
 # Sunrise's own key, as in .github/workflows/check.yml.
@@ -762,7 +764,10 @@ def test_cobra(game, field):
     pilot.choose("speed", "fast")
     pilot.level()
     # It is still slowing down from the faster mode it took off in.
-    pilot.until(lambda n: n["speed"] < SPEEDS["fast"] * 1.05, 20, 12)
+    # A fast one comes out of land that is not loaded yet: until it is, the game knows of no jet, and
+    # where the pilot is comes in jumps.
+    steady = lambda n: 0.9 < n["speed"] / SPEEDS["fast"] < 1.05 and game.do("status")["riding"] is not None
+    pilot.until(lambda n: steady(n) and steady(pilot.going(12)), 40, 12)
     before = pilot.going(12)
     game.do("key w up")
     game.do("key s down")
@@ -853,6 +858,29 @@ def test_missile(game, field):
     game.go(field.x + 0.5, Field.HIGH + 10, 120)
     left = field.left(165, high=31)
     yield left < whole, f"breaks {whole - left} of the wall's {whole} blocks"
+
+
+def test_unarmed(game, field):
+    "the SR-71 has no weapons: both mouse buttons held down do nothing; the others fire"
+    field.jet()
+    pilot = Pilot(game)
+    whole = field.wall(165, high=31)
+    before = [game.heard(s) for s in ("missile_launch", "cannon_empty", "weapon_bay_open")]
+    game.do("key w down")
+    pilot.until(lambda n: n["at"][1] > Field.HIGH + 4, 15, 1)
+    game.do("mouse right click")
+    game.do("mouse left down")
+    game.wait(6)
+    say("   ", game.shot("test-unarmed"))
+    pilot.steer(0, 45)
+    game.wait(30)
+    game.do("mouse left up")
+    after = [game.heard(s) for s in ("missile_launch", "cannon_empty", "weapon_bay_open")]
+    yield (after == before) == (JET in UNARMED), f"launches, clicks and bays heard: {[b - a for a, b in zip(before, after)]}"
+    game.do("key w up")
+    game.get_out()
+    game.go(field.x + 0.5, Field.HIGH + 10, 120)
+    yield (field.left(165, high=31) == whole) == (JET in UNARMED), "leaves the wall ahead whole, if it has no weapons, and not if it has"
 
 
 def test_missile_on_ground(game, field):
@@ -1024,6 +1052,8 @@ def test_reload(game, field):
 
 
 TESTS = {name[5:]: f for name, f in list(globals().items()) if name.startswith("test_")}
+# Those that fire something.
+ARMED = {"missile", "missile_on_ground", "house", "tower", "ground_attack", "griefing"}
 
 
 def test(args):
@@ -1034,6 +1064,9 @@ def test(args):
         raise Trouble(f"no test is called {' or '.join(wrong)}: jet.py test list")
     game, bad = Game(), []
     for name in args or TESTS:
+        if JET in UNARMED and name in ARMED:
+            say(f"{name}: left out, this jet has no weapons")
+            continue
         began = time.time()
         say(f"{name}: {TESTS[name].__doc__}")
         since = game.do("events --limit 1")["last"]
