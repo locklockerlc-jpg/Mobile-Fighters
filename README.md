@@ -16,7 +16,7 @@
 
 670 blocks a second, filmed in the real game.
 
-[![Version 2.3.0](https://img.shields.io/badge/version-2.3.0-2fb7ff?style=for-the-badge)](CHANGELOG.md)
+[![Version 2.3.1](https://img.shields.io/badge/version-2.3.1-2fb7ff?style=for-the-badge)](CHANGELOG.md)
 ![Minecraft 26.3](https://img.shields.io/badge/minecraft-26.3-3f8f3a?style=for-the-badge)
 ![Phone: Starling](https://img.shields.io/badge/phone-Starling-8a4bd6?style=for-the-badge)
 ![PC: Sunrise](https://img.shields.io/badge/pc-Sunrise-e8743b?style=for-the-badge)
@@ -90,7 +90,7 @@ Tap **Restart now**. That's all! Now [get your jet and take off](#-your-first-fl
 You need the [Sunrise launcher](https://playsunrise.net/download) for Windows, Mac or Linux, and a Microsoft account that
 owns Minecraft: Java Edition. Sunrise is that game, rewritten in Rust. The mod does not run in the normal Java Edition.
 
-1. Download [**mobile-fighters-2.3.0-pc.smod**](https://github.com/locklockerlc-jpg/Mobile-Fighters/raw/downloads/mobile-fighters-2.3.0-pc.smod).
+1. Download [**mobile-fighters-2.3.1-pc.smod**](https://github.com/locklockerlc-jpg/Mobile-Fighters/raw/downloads/mobile-fighters-2.3.1-pc.smod).
 2. In Sunrise's launcher, open **Mods > Installed > Add from source**, and pick the file. The launcher warns about every
    mod that is not from its store: choose **Install unreviewed mod**.
 3. Turn the mod on, and choose **Build**. The first time takes a few minutes. Then play!
