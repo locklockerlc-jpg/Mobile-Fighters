@@ -11,8 +11,10 @@ You only copy one link and paste it in Starling. There is nothing to look for in
 | File | For |
 |---|---|
 | [**mobile-fighters-phone.smod**](https://github.com/locklockerlc-jpg/Mobile-Fighters/raw/downloads/mobile-fighters-phone.smod) | 📱 A phone with Starling. Always the newest version |
-| [mobile-fighters-2.3.0-phone.smod](https://github.com/locklockerlc-jpg/Mobile-Fighters/raw/downloads/mobile-fighters-2.3.0-phone.smod) | 📱 The same, version 2.3.0 |
-| [**mobile-fighters-2.3.0-pc.smod**](https://github.com/locklockerlc-jpg/Mobile-Fighters/raw/downloads/mobile-fighters-2.3.0-pc.smod) | 💻 A PC with Sunrise, version 2.3.0 |
+| [mobile-fighters-2.3.1-phone.smod](https://github.com/locklockerlc-jpg/Mobile-Fighters/raw/downloads/mobile-fighters-2.3.1-phone.smod) | 📱 The same, version 2.3.1 |
+| [**mobile-fighters-2.3.1-pc.smod**](https://github.com/locklockerlc-jpg/Mobile-Fighters/raw/downloads/mobile-fighters-2.3.1-pc.smod) | 💻 A PC with Sunrise, version 2.3.1 |
+| [mobile-fighters-2.3.0-phone.smod](https://github.com/locklockerlc-jpg/Mobile-Fighters/raw/downloads/mobile-fighters-2.3.0-phone.smod) | 📱 The older version 2.3.0 |
+| [mobile-fighters-2.3.0-pc.smod](https://github.com/locklockerlc-jpg/Mobile-Fighters/raw/downloads/mobile-fighters-2.3.0-pc.smod) | 💻 The older version 2.3.0 |
 | [mobile-fighters-2.2.0-phone.smod](https://github.com/locklockerlc-jpg/Mobile-Fighters/raw/downloads/mobile-fighters-2.2.0-phone.smod) | 📱 The older version 2.2.0 |
 | [mobile-fighters-2.2.0-pc.smod](https://github.com/locklockerlc-jpg/Mobile-Fighters/raw/downloads/mobile-fighters-2.2.0-pc.smod) | 💻 The older version 2.2.0 |
 | [mobile-fighters-2.1.0-phone.smod](https://github.com/locklockerlc-jpg/Mobile-Fighters/raw/downloads/mobile-fighters-2.1.0-phone.smod) | 📱 The older version 2.1.0 |
