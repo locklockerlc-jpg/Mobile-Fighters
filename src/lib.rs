@@ -1340,7 +1340,9 @@ impl ClientState {
     /// Those, a tick on.
     fn chase(&mut self) {
         self.chasers.retain_mut(|c| {
-            (c.off, c.age, c.quiet) = ([c.off[1], c.told.off], c.age + 1, c.quiet + 1);
+            // Without news it goes on as it did: some come late.
+            let next = if c.quiet == 0 { c.told.off } else { std::array::from_fn(|i| 2.0 * c.off[1][i] - c.off[0][i]) };
+            (c.off, c.age, c.quiet) = ([c.off[1], next], c.age + 1, c.quiet + 1);
             c.quiet < LOST
         });
     }
@@ -5445,6 +5447,8 @@ mod tests {
         c.chase();
         let at = |c: &ClientState, partial| c.chasers[0].from([5.0, 200.0, 1000.0], partial);
         assert_eq!([at(&c, 0.0), at(&c, 0.5), at(&c, 1.0)], [[5.0, 200.0, 910.0], [5.0, 200.0, 915.0], [5.0, 200.0, 920.0]]);
+        c.chase();
+        assert_eq!(at(&c, 1.0), [5.0, 200.0, 930.0], "late news does not stop it");
         // It went off, or lost them: nobody says so, there is only no more word of it.
         for _ in 0..LOST {
             c.chase();
