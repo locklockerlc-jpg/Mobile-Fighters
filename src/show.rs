@@ -4,6 +4,7 @@ use super::brush::{Brush, Kind, Tint, add, dice, dot, long, mix, sub, tint, unit
 use super::{
     craft::{Craft, Look, Thrust},
     hitbox::AXIS,
+    land,
     pilot::P,
     turn::Turn,
 };
@@ -376,11 +377,12 @@ impl Show {
         }
     }
 
-    /// Paints it all, farthest first. `pace` is how the one who looks goes, in blocks a tick.
-    pub fn paint(&self, b: &mut Brush, jets: &[Seen], spots: &[Spot], pace: P) {
+    /// Paints it all, farthest first. `pace` is how the one who looks goes, in blocks a tick, and
+    /// `room` where their jet is, when they see the coarse land over new chunks.
+    pub fn paint(&self, b: &mut Brush, jets: &[Seen], spots: &[Spot], pace: P, room: Option<land::Room>) {
         let time = self.time;
         for j in jets {
-            shade(b, j);
+            shade(b, j, room);
         }
         clouds(b, pace);
         for (id, w) in &self.wakes {
@@ -608,8 +610,9 @@ fn lights(b: &mut Brush, j: &Seen, time: f64) {
     }
 }
 
-/// Its shadow on the ground, fainter the higher it is.
-fn shade(b: &mut Brush, j: &Seen) {
+/// Its shadow on the ground, fainter the higher it is. On land that stands nearer it does so as well,
+/// and is as much smaller: it looks the same.
+fn shade(b: &mut Brush, j: &Seen, room: Option<land::Room>) {
     let Some((ground, _)) = j.under else { return };
     let above = j.at[1] - ground;
     if !(-0.6..120.0).contains(&above) {
@@ -622,10 +625,12 @@ fn shade(b: &mut Brush, j: &Seen) {
     let flat = j.way([1.0, 0.0, 0.0]);
     let wing = flat[0].hypot(flat[2]).max(0.2);
     let soft = 1.0 + above.max(0.0) / 60.0;
-    let at = |z: f64| add([j.at[0], ground + 0.07 + above.max(0.0) * 0.004, j.at[2]], way, z);
+    let eye = b.eye;
+    let part = room.map_or(1.0, |r| r.on_top(sub([j.at[0], ground, j.at[2]], eye)));
+    let at = |z: f64| add(eye, sub(add([j.at[0], ground + 0.07 + above.max(0.0) * 0.004, j.at[2]], way, z), eye), part);
     for ([z, u, v], (wing, a)) in j.look().shadow.into_iter().zip([(1.0, a), (wing, a * 0.8), (wing, a * 0.6)]) {
         let u = u * wing;
-        b.plate(Kind::Shade, 1, at(z), side.map(|v| v * u * soft), way.map(|w| w * v * soft), [0.0, 0.0, 0.0, a]);
+        b.plate(Kind::Shade, 1, at(z), side.map(|v| v * u * soft * part), way.map(|w| w * v * soft * part), [0.0, 0.0, 0.0, a]);
     }
 }
 
@@ -751,7 +756,7 @@ mod tests {
                 s.blast([0.0, 80.0, z + 50.0], [0.0, 0.0, 20.0], 1.0);
             }
             let mut b = brush(z);
-            s.paint(&mut b, &[j], &[], j.go);
+            s.paint(&mut b, &[j], &[], j.go, None);
             assert_eq!(b.bytes.len() % 96, 0);
             for v in b.bytes.chunks(24).flat_map(|c| c[..20].chunks(4)) {
                 assert!(f32::from_le_bytes(v.try_into().unwrap()).is_finite());

@@ -322,23 +322,87 @@ pub struct Shown {
     pub last: u32,
 }
 
-/// The game lets a new chunk come up bit by bit, for two seconds at the most. As long it is seen
-/// through, and is no reason to leave out the coarse land under it.
+/// The game paints a new chunk in the colour of the haze and lets its own come up in this many ticks,
+/// unless the player has chosen otherwise: up to two seconds.
+const PALE: u32 = 16;
 const COMES_UP: u32 = 40;
+/// A jet that goes further than this in a tick is over new chunks before they have their colours.
+const FAST: f64 = 10.0;
+/// So much higher than the coarse land a chunk may be and is still covered by it.
+const COVERED: f64 = 50.0;
+
+/// Whether one who goes `go` a tick sees the coarse land over the new chunks.
+pub fn fast(go: [f64; 3]) -> bool {
+    go[0].hypot(go[2]) > FAST
+}
+
+/// Where the pilot's own jet is to the eye, with room to turn in: less than so far under it, and
+/// less than so far away in that direction.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Room {
+    low: f64,
+    ahead: [f64; 2],
+    away: f64,
+    /// How much nearer than it is anything may be drawn.
+    most: f64,
+}
+
+impl Room {
+    /// `ground` is how high the land under the jet is.
+    pub fn new(eye: [f64; 3], jet: [f64; 3], ground: f64) -> Self {
+        let [x, z] = [jet[0] - eye[0], jet[2] - eye[2]];
+        let far = x.hypot(z);
+        let over = eye[1] - ground - COVERED;
+        Self {
+            low: (eye[1] - jet[1] + 14.0).max(8.0),
+            ahead: if far > 6.0 { [x / far, z / far] } else { [0.0; 2] },
+            away: far + 26.0,
+            most: if over > 1.0 { 1.0 + COVERED / over } else { 1.0e3 },
+        }
+    }
+
+    /// The coarse land over a pale chunk keeps its place in the picture, but stands nearer: at this
+    /// part of the way to `off`, so that no hill or tree of the chunk's own shows before it. The jet
+    /// always does, and all that flies well over the ground. What lies behind something else still
+    /// does, and what is flat still is.
+    fn part(self, off: [f64; 3]) -> f64 {
+        let along = off[0] * self.ahead[0] + off[2] * self.ahead[1];
+        let past = (-off[1] / self.low.max(1.0)).max(along / self.away.max(1.0));
+        1.0 / (0.15 + 0.85 * past).max(1.25).min(self.most.max(1.0))
+    }
+
+    /// The same for what lies on that land, which has to be nearer still.
+    pub fn on_top(self, off: [f64; 3]) -> f64 {
+        self.part(off) * 0.95
+    }
+}
+
+/// How a chunk that the game draws itself looks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    /// Still like haze, and soon passed: the coarse land is drawn over it.
+    Pale,
+    /// Perhaps not all there yet: the coarse land lies deep under it.
+    New,
+    Whole,
+}
 
 impl Shown {
     pub fn now(tick: u32) -> Self {
         Self { first: tick, last: tick }
     }
 
-    /// Whether nothing is seen through it any more.
-    pub fn whole(self, tick: u32) -> bool {
-        tick.wrapping_sub(self.first) >= COMES_UP
+    pub fn look(self, tick: u32, fast: bool) -> Look {
+        match tick.wrapping_sub(self.first) {
+            age if age >= COMES_UP => Look::Whole,
+            age if fast && age < PALE => Look::Pale,
+            _ => Look::New,
+        }
     }
 }
 
-/// The chunks the game draws itself, and whether nothing is seen through them.
-pub type There = HashMap<(i32, i32), bool>;
+/// The chunks the game draws itself.
+pub type There = HashMap<(i32, i32), Look>;
 
 /// Bytes of a corner as the pipeline takes it.
 pub const CORNER: usize = 28;
@@ -461,8 +525,9 @@ impl Far {
     }
 
     /// Lays out the land about `at` in the colours of `palette`. `there` are the chunks the game
-    /// itself draws. It lies deep under all of them, and is left out under those that are whole.
-    pub fn build(&mut self, at: [f64; 3], finest: usize, there: &There, palette: &Palette) {
+    /// itself draws. It lies deep under them, over the pale ones, and is left out under whole ones. Up to `soon`
+    /// blocks from `at` one that is not there yet may be before the land is laid out anew, and pale.
+    pub fn build(&mut self, at: [f64; 3], finest: usize, there: &There, soon: f64, palette: &Palette) {
         let mid = [at[0], at[2]].map(|v| (v / f64::from(GAP)).floor() as i32);
         // Forgets what is far behind.
         if self.spots.len() > 14_000 {
@@ -483,6 +548,7 @@ impl Far {
         let edge = there.keys().fold([i32::MAX, i32::MAX, i32::MIN, i32::MIN], |e, c| {
             [e[0].min(c.0), e[1].min(c.1), e[2].max(c.0), e[3].max(c.1)]
         });
+        let soon = [at[0], at[2]].map(|v| [((v - soon) / 16.0).floor() as i32, ((v + soon) / 16.0).floor() as i32]);
         // Which cells of the coarser size are drawn by the cells of this one.
         let mut parted: Option<(Grid, Vec<bool>)> = None;
         for size in (finest..SIZES).rev() {
@@ -513,7 +579,7 @@ impl Far {
                 if parts[n as usize] || !split(x >> 1, z >> 1) {
                     continue;
                 }
-                cell(&mut mesh, &grid, palette, [i, j], size, top, flat, &split, there, edge, self.origin);
+                cell(&mut mesh, &grid, palette, [i, j], size, top, flat, &split, there, soon, edge, self.origin);
             }
             parted = Some((grid, parts));
         }
@@ -521,7 +587,7 @@ impl Far {
     }
 
     /// The drawn land as the pipeline takes it, seen from `eye`.
-    pub fn vertices(&self, eye: [f64; 3]) -> Vec<u8> {
+    pub fn vertices(&self, eye: [f64; 3], room: Room) -> Vec<u8> {
         let off: [f32; 3] = std::array::from_fn(|i| (self.origin[i] - eye[i]) as f32);
         let mut out = Vec::with_capacity(self.mesh.len() * CORNER);
         for c in &self.mesh {
@@ -529,7 +595,10 @@ impl Far {
                 out.extend_from_slice(&(c.at[i] + off[i]).to_le_bytes());
             }
             out.extend_from_slice(&c.wet[0].to_le_bytes());
-            out.extend_from_slice(&c.wet[1].to_le_bytes());
+            // The shader finds how much nearer it stands behind the point.
+            let kind = c.wet[1].floor();
+            let near = if c.wet[1] > kind { (1.0 - room.part([0, 1, 2].map(|i| f64::from(c.at[i] + off[i])))) * 0.4 } else { 0.0 };
+            out.extend_from_slice(&(kind + near as f32).to_le_bytes());
             out.extend_from_slice(&c.color);
             out.extend_from_slice(&c.leaf);
         }
@@ -549,6 +618,7 @@ fn cell(
     flat: bool,
     split: &dyn Fn(i32, i32) -> bool,
     there: &There,
+    soon: [[i32; 2]; 2],
     edge: [i32; 4],
     origin: [f64; 3],
 ) {
@@ -599,22 +669,30 @@ fn cell(
     let (Some(a), Some(b), Some(c), Some(d)) = (corner(i, j), corner(i, j + 1), corner(i + 1, j + 1), corner(i + 1, j)) else { return };
     let (x, z) = ((grid.from[0] + i) * gap, (grid.from[1] + j) * gap);
 
-    // Under what the game draws itself it is left out, or lies deep.
+    // Under what the game draws itself it is left out, or lies deep. Over a pale chunk it stays.
     let chunks = [x >> 4, z >> 4, (x + gap - 1) >> 4, (z + gap - 1) >> 4];
     let near = chunks[0] <= edge[2] + 1 && chunks[1] <= edge[3] + 1 && chunks[2] >= edge[0] - 1 && chunks[3] >= edge[1] - 1;
-    if near && (chunks[0]..=chunks[2]).all(|x| (chunks[1]..=chunks[3]).all(|z| there.get(&(x, z)) == Some(&true))) {
+    let mut under = (chunks[0]..=chunks[2]).flat_map(|x| (chunks[1]..=chunks[3]).map(move |z| (x, z)));
+    if near && under.clone().all(|c| there.get(&c) == Some(&Look::Whole)) {
         return;
     }
+    let [sx, sz] = soon;
+    let about = sx[0] < sx[1] && chunks[0] <= sx[1] && chunks[1] <= sz[1] && chunks[2] >= sx[0] && chunks[3] >= sz[0];
+    let coming = |(x, z): (i32, i32)| about && (sx[0]..=sx[1]).contains(&x) && (sz[0]..=sz[1]).contains(&z);
+    let over = (near || about) && under.any(|c| there.get(&c).map_or(coming(c), |l| *l == Look::Pale));
     let sunk = |x: i32, z: i32| {
         // A corner is shared by four chunks.
-        let any = near && (0..4).any(|k| there.contains_key(&((x - k % 2) >> 4, (z - k / 2) >> 4)));
+        let deep = |k: i32| there.get(&((x - k % 2) >> 4, (z - k / 2) >> 4)).is_some_and(|l| *l != Look::Pale);
+        let any = near && !over && (0..4).any(deep);
         if any { UNDER } else { 0.0 }
     };
     let places = [[0, 0], [0, 1], [1, 1], [1, 0]].map(|[p, q]| [x + p * gap, z + q * gap]);
     let points = [a, b, c, d];
     let level = points.iter().filter_map(|p| p.water).map(|w| w.0).fold(DRY, f32::max);
-    // Each corner with two colours and the number that goes with either.
-    let mut put = |heights: [f32; 4], wet: f32, colors: [[(Color, f32); 2]; 4]| {
+    // Each corner with two colours and the number that goes with either. Something behind the point of
+    // the kind of land says that this lies over a chunk.
+    let mut put = |heights: [f32; 4], kind: f32, colors: [[(Color, f32); 2]; 4]| {
+        let wet = if over { kind + 0.25 } else { kind };
         for k in 0..4 {
             let [px, pz] = places[k];
             let [color, leaf] = colors[k].map(|([r, g, b], a)| [r, g, b, a * 255.0].map(|c| c.clamp(0.0, 255.0) as u8));
@@ -665,7 +743,7 @@ mod tests {
         for tiles in [40, 90, 1000] {
             let at = [1234.0, -777.0];
             let mut far = told(at, [0.0; 2], tiles);
-            far.build([at[0], 200.0, at[1]], 0, &There::new(), &Palette::default());
+            far.build([at[0], 200.0, at[1]], 0, &There::new(), 0.0, &Palette::default());
             let land: f64 = far.mesh.chunks(4).filter(|q| q[0].wet[1] == 0.0).map(area).sum();
             let wet: f64 = far.mesh.chunks(4).filter(|q| q[0].wet[1] > 0.0).map(area).sum();
             let whole = f64::from(RANGE * 2.0).powi(2);
@@ -693,7 +771,7 @@ mod tests {
     fn a_coarse_side_runs_straight_past_a_finer_one() {
         let at = [0.0, 0.0];
         let mut far = told(at, [0.0; 2], 1000);
-        far.build([0.0, 200.0, 0.0], 0, &There::new(), &Palette::default());
+        far.build([0.0, 200.0, 0.0], 0, &There::new(), 0.0, &Palette::default());
         // Along the outer side of the finest land, each odd corner lies between its neighbours.
         let edge = f32::from((REACH * GAP) as i16);
         let mut row: Vec<_> = far.mesh.chunks(4).filter(|q| q[0].wet[1] == 0.0).flatten().filter(|c| c.at[0] == -edge && c.at[2].abs() < edge).map(|c| (c.at[2] as i32, c.at[1])).collect();
@@ -709,8 +787,8 @@ mod tests {
     #[test]
     fn it_makes_room_for_the_loaded_world() {
         let mut far = told([0.0; 2], [0.0; 2], 1000);
-        let there: There = (-8..8).flat_map(|x| (-8..8).map(move |z| ((x, z), true))).collect();
-        far.build([0.0, 100.0, 0.0], 0, &there, &Palette::default());
+        let there: There = (-8..8).flat_map(|x| (-8..8).map(move |z| ((x, z), Look::Whole))).collect();
+        far.build([0.0, 100.0, 0.0], 0, &there, 0.0, &Palette::default());
         for q in far.mesh.chunks(4) {
             let mid = [0, 2].map(|i| (q[0].at[i] + q[2].at[i]) / 2.0);
             assert!(mid[0].abs() > 128.0 || mid[1].abs() > 128.0, "{mid:?}");
@@ -724,8 +802,8 @@ mod tests {
         let whole = f64::from(RANGE * 2.0).powi(2);
         let mut far = told([0.0; 2], [0.0; 2], 1000);
         // In a flight at top speed every chunk is new.
-        let there: There = (-8..8).flat_map(|x| (-8..8).map(move |z| ((x, z), false))).collect();
-        far.build([0.0, 100.0, 0.0], 0, &there, &Palette::default());
+        let there: There = (-8..8).flat_map(|x| (-8..8).map(move |z| ((x, z), Look::New))).collect();
+        far.build([0.0, 100.0, 0.0], 0, &there, 0.0, &Palette::default());
         let all: f64 = far.mesh.chunks(4).map(area).sum();
         assert!(all >= whole, "{all} {whole}");
         // Deep enough not to stand out of the game's own land.
@@ -734,15 +812,84 @@ mod tests {
             assert!((c.at[1] - OVER + UNDER - land).abs() < 0.01, "{c:?} {land}");
         }
         // One whole chunk among them is not yet a cell's worth of ground.
-        far.build([0.0, 100.0, 0.0], 0, &there.into_iter().map(|(at, _)| (at, at == (0, 0))).collect(), &Palette::default());
+        far.build([0.0, 100.0, 0.0], 0, &there.into_iter().map(|(at, _)| (at, if at == (0, 0) { Look::Whole } else { Look::New })).collect(), 0.0, &Palette::default());
         assert!(far.mesh.chunks(4).map(area).sum::<f64>() >= whole);
+    }
+
+    #[test]
+    fn a_fast_jet_sees_the_land_over_chunks_that_are_still_pale() {
+        let whole = f64::from(RANGE * 2.0).powi(2);
+        let mut far = told([0.0; 2], [0.0; 2], 1000);
+        let look = |x: i32| if x < 0 { Look::Whole } else { Look::Pale };
+        let there: There = (-8..8).flat_map(|x| (-8..8).map(move |z| ((x, z), look(x)))).collect();
+        far.build([0.0, 100.0, 0.0], 0, &there, 0.0, &Palette::default());
+        let over = |q: &[Corner]| q[0].wet[1].fract() != 0.0;
+        let mut seen = 0;
+        for q in far.mesh.chunks(4) {
+            let mid = [0, 2].map(|i| (q[0].at[i] + q[2].at[i]) / 2.0);
+            let pale = mid[0] > 0.0 && mid[0] < 128.0 && mid[1].abs() < 128.0;
+            assert_eq!(over(q), pale, "{mid:?}");
+            assert!(!(mid[0] < 0.0 && mid[0] > -128.0 && mid[1].abs() < 128.0), "land under whole chunks at {mid:?}");
+            // It lies where the land is, not under it, and is still told from water.
+            for c in q.iter().filter(|c| pale && c.wet[1] < 0.5) {
+                let land = f32::from(hills(c.at[0] as i32 / GAP, c.at[2] as i32 / GAP).height);
+                assert!((c.at[1] - OVER - land).abs() < 0.01, "{c:?} {land}");
+            }
+            seen += usize::from(pale);
+        }
+        assert!(seen >= 32, "{seen}");
+        // Also where one may be by the next frame, and no further. A whole one stays as it is.
+        far.build([0.0, 100.0, 0.0], 0, &there, 200.0, &Palette::default());
+        for q in far.mesh.chunks(4) {
+            let mid = [0, 2].map(|i| (q[0].at[i] + q[2].at[i]) / 2.0);
+            let off = mid[0].abs().max(mid[1].abs());
+            assert!(if off < 200.0 { over(q) } else { off < 240.0 || !over(q) }, "{mid:?}");
+        }
+        let left: f64 = far.mesh.chunks(4).filter(|q| q[0].wet[1] < 0.5).map(area).sum();
+        assert!(left < whole);
     }
 
     #[test]
     fn a_chunk_is_whole_once_it_has_come_up() {
         let c = Shown { first: u32::MAX - 5, last: 3 };
-        assert!(!c.whole(3) && !c.whole(20) && c.whole(40));
+        assert_eq!([3, 9, 20, 33, 34].map(|t| c.look(t, false)), [Look::New, Look::New, Look::New, Look::New, Look::Whole]);
+        assert_eq!([3, 9, 10, 33, 34].map(|t| c.look(t, true)), [Look::Pale, Look::Pale, Look::New, Look::New, Look::Whole]);
         assert_eq!(Shown::now(7), Shown { first: 7, last: 7 });
+        // The slower modes of every jet see the game's own land from the first moment.
+        assert!(!fast([4.4, 0.0, 0.0]) && !fast([0.0, -30.0, 5.0]) && fast([20.0, 0.0, -20.0]));
+    }
+
+    #[test]
+    fn land_over_a_chunk_stands_between_the_jet_and_the_hills() {
+        for high in [-50.0, 0.5, 3.0, 25.0, 45.0, 60.0, 120.0, 400.0] {
+            for wide in [0.0, 30.0, 90.0, 300.0] {
+                for eye in [[-40.0, 8.0, 0.0], [0.0, 45.0, 0.0], [0.0, -6.0, 20.0], [0.0; 3]] {
+                    let (room, off) = (Room::new(eye, [0.0; 3], eye[1] - high), [wide, -high, 0.0]);
+                    let part = room.part(off);
+                    assert!(part > 0.0 && part < 1.0 && room.on_top(off) < part, "{off:?} {eye:?}: {part}");
+                    // Behind the jet or under it, but where that all but scrapes the ground.
+                    let far = off[0] * room.ahead[0] * part;
+                    assert!(part > 0.79 || far >= room.away - 0.01 || part * high >= room.low - 0.01, "{off:?} {eye:?}: {part}");
+                    // Of two things in one direction the nearer stays the nearer.
+                    for less in [0.2, 0.7, 0.95, 0.999] {
+                        assert!(room.part(off.map(|v| v * less)) * less < part, "{off:?} {eye:?} {less}");
+                    }
+                }
+            }
+        }
+        // Low over a wood hardly a tree shows, high over it whoever flies there does.
+        let room = Room::new([-40.0, 8.0, 0.0], [0.0; 3], -37.0);
+        assert!(45.0 * (1.0 - room.part([200.0, -45.0, 0.0])) > 25.0);
+        let room = Room::new([-40.0, 8.0, 0.0], [0.0; 3], -292.0);
+        assert!((room.part([100.0, -300.0, 0.0]) * 300.0 - 250.0).abs() < 0.01);
+        // What the shader is told: the kind of land before the point, how much nearer behind it.
+        let mut far = told([0.0; 2], [0.0; 2], 1000);
+        let there: There = [((0, 0), Look::Pale)].into();
+        far.build([0.0, 100.0, 0.0], 0, &there, 0.0, &Palette::default());
+        let bytes = far.vertices([0.0, 200.0, 0.0], Room::new([0.0, 200.0, 0.0], [30.0, 192.0, 0.0], 70.0));
+        let kinds: Vec<f32> = bytes.chunks(CORNER).map(|c| f32::from_le_bytes([c[16], c[17], c[18], c[19]])).collect();
+        assert!(kinds.iter().zip(&far.mesh).all(|(k, c)| k.floor() == c.wet[1].floor() && (k.fract() > 0.0) == (c.wet[1].fract() > 0.0) && k.fract() < 0.4));
+        assert!(kinds.iter().filter(|k| k.fract() > 0.0).count() >= 4);
     }
 
     #[test]
@@ -765,7 +912,7 @@ mod tests {
             for tile in wanted([x, 0.0], [33.5, 0.0], 0) {
                 far.take(tile, tile.spots().map(|(x, z)| Some(hills(x, z))));
             }
-            far.build([x, 90.0, 0.0], 0, &There::new(), &Palette::default());
+            far.build([x, 90.0, 0.0], 0, &There::new(), 0.0, &Palette::default());
             x += 670.0;
         }
         assert!(far.spots.len() < 20_000, "{}", far.spots.len());
@@ -799,7 +946,7 @@ mod tests {
             for tile in wanted([0.0; 2], [0.0; 2], 0) {
                 far.take(tile, tile.spots().map(|(x, z)| Some(if flat { Spot { height: -61, water: NONE, ..hills(x, z) } } else { hills(x, z) })));
             }
-            far.build([0.0, 100.0, 0.0], 0, &There::new(), &Palette::default());
+            far.build([0.0, 100.0, 0.0], 0, &There::new(), 0.0, &Palette::default());
             assert!(far.mesh.iter().filter(|c| c.wet[1] == 0.0).all(|c| c.color[3] == trees && (c.wet[0] == FLAT) == flat));
         }
     }
@@ -814,7 +961,7 @@ mod tests {
         for tile in wanted([0.0; 2], [0.0; 2], 0) {
             far.take(tile, tile.spots().map(|(x, z)| island(x, z)));
         }
-        far.build([0.0, 100.0, 0.0], 0, &There::new(), &Palette::default());
+        far.build([0.0, 100.0, 0.0], 0, &There::new(), 0.0, &Palette::default());
         assert_eq!(far.mesh.len() / 4, 36);
         for c in &far.mesh {
             let out = c.at[0].abs().max(c.at[2].abs()) as i32 / GAP;
@@ -825,8 +972,8 @@ mod tests {
     #[test]
     fn the_bytes_are_what_the_pipeline_takes() {
         let mut far = told([5.0e6, 0.0], [0.0; 2], 60);
-        far.build([5.0e6, 100.0, 0.0], 0, &There::new(), &Palette::default());
-        let bytes = far.vertices([5.0e6, 100.0, 0.0]);
+        far.build([5.0e6, 100.0, 0.0], 0, &There::new(), 0.0, &Palette::default());
+        let bytes = far.vertices([5.0e6, 100.0, 0.0], Room::default());
         assert_eq!(bytes.len(), far.mesh.len() * CORNER);
         // Of grassy land with trees: its colours come last, the kind of land behind the leaves.
         let n = far.mesh.iter().position(|c| c.wet[1] == 0.0).unwrap();

@@ -931,6 +931,13 @@ impl Default for ClientState {
 }
 
 impl ClientState {
+    /// Where the pilot's own jet is to the eye.
+    fn room(&self, eye: [f64; 3]) -> land::Room {
+        let Some(own) = self.own else { return land::Room::default() };
+        let at = own.pilot.shown();
+        land::Room::new(eye, at, self.far.height(at[0], at[2]).unwrap_or(64.0))
+    }
+
     /// The attitude to draw jet `id` at.
     fn attitude(&self, id: u32, partial: f32) -> Option<Turn> {
         if let Some(own) = self.own.filter(|_| self.riding == Some(id)) {
@@ -1685,7 +1692,7 @@ impl Mod {
         let eye = view.camera_position();
         let mut jets = Vec::new();
         let mut spots = Vec::new();
-        let (time, pace) = {
+        let (time, pace, room) = {
             let c = lock(&self.client);
             for (id, (last, now)) in &c.panels {
                 let heard = c.heard.get(id).is_some_and(|at| c.ticks.wrapping_sub(*at) < FALLS_SILENT);
@@ -1728,7 +1735,8 @@ impl Mod {
             }
             let time = if c.own.is_some() { c.clock } else { f64::from(c.ticks) + partial };
             let still = camera::still(c.view);
-            (time, c.own.filter(|_| !still).map_or([0.0; 3], |o| o.pilot.go))
+            let go = c.own.map_or([0.0; 3], |o| o.pilot.go);
+            (time, if still { [0.0; 3] } else { go }, land::fast(go).then(|| c.room(eye)))
         };
         if let Some(level) = level {
             let land = seen::Seen::new(host, level);
@@ -1745,7 +1753,7 @@ impl Mod {
         {
             let mut scene = lock(&self.scene);
             scene.step(time, &jets, &spots);
-            scene.paint(&mut brush, &jets, &spots, pace);
+            scene.paint(&mut brush, &jets, &spots, pace, room);
         }
         let n = brush.corners();
         if n > 0 {
@@ -1793,10 +1801,13 @@ impl Mod {
                 c.there.remove(&g);
             }
         }
-        let there = c.there.iter().map(|(at, shown)| (*at, shown.whole(ticks))).collect();
+        let fast = land::fast(own.pilot.go);
+        let there = c.there.iter().map(|(at, shown)| (*at, shown.look(ticks, fast))).collect();
         let at = own.pilot.shown();
         let above = at[1] - c.far.height(at[0], at[2]).unwrap_or(64.0);
-        c.far.build(at, land::finest(above), &there, &c.palette);
+        // By the next tick the jet is further on, and as far as the player sees new chunks may have come.
+        let soon = if fast { f64::from(host.graphics_options().render_distance + 2) * 16.0 + brush::long(own.pilot.go) } else { 0.0 };
+        c.far.build(at, land::finest(above), &there, soon, &c.palette);
     }
 
     /// Brings everyone under a parachute down softly, and packs it when they land, or fly off.
@@ -3093,7 +3104,8 @@ impl Hooks for Mod {
         if c.far.is_empty() || !c.lands {
             return;
         }
-        let (bytes, under) = (c.far.vertices(event.view.camera_position()), c.palette.under());
+        let eye = event.view.camera_position();
+        let (bytes, under) = (c.far.vertices(eye, c.room(eye)), c.palette.under());
         drop(c);
         let n = (bytes.len() / land::CORNER) as u32;
         let stage = RenderLevelStage::AfterOpaqueBlocks;
