@@ -1,5 +1,5 @@
 """What the painters of the jets' skins share: drawings in blocks, and how they get onto the sheet.
-Only what is needed to draw; tools/paint_su57.py and tools/paint_f16.py are run."""
+Only what is needed to draw; the tools/paint_*.py for each jet are run."""
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
@@ -64,11 +64,13 @@ def cloud(shape, cell, seed):
 
 
 def lay(sheet, patch, paint, margin=2):
-    """`paint` gives colours for places on the patch, 0 to 1 across and down."""
-    x0, y0, x1, y1 = patch
+    """`paint` gives colours for places on the patch, 0 to 1 across and down. A patch is given for a
+    sheet of 1024 pixels across; one of more has as many more for the same."""
+    wide = sheet.shape[1]
+    x0, y0, x1, y1 = [v * wide / 1024 for v in patch]
     cols = np.arange(int(x0) - margin, int(np.ceil(x1)) + margin)
     rows = np.arange(int(y0) // 2 - 1, int(np.ceil(y1 / 2)) + 1)
-    cols, rows = cols[(cols >= 0) & (cols < 1024)], rows[(rows >= 0) & (rows < 512)]
+    cols, rows = cols[(cols >= 0) & (cols < wide)], rows[(rows >= 0) & (rows < sheet.shape[0])]
     u = ((cols[:, None] + (np.arange(SUB[0]) + 0.5) / SUB[0]).ravel() - x0) / (x1 - x0)
     v = ((rows[:, None] + (np.arange(SUB[1]) + 0.5) / SUB[1]).ravel() * 2 - y0) / (y1 - y0)
     u, v = np.meshgrid(u.clip(0, 0.9999), v.clip(0, 0.9999))

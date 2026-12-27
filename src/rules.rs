@@ -39,6 +39,9 @@ pub struct Tuning {
     pub loose: Option<Loose>,
     /// Speed its brake parachutes take in a tick, on top of the wheels' brakes.
     pub chutes: Option<f64>,
+    /// Speed gained a tick with the burner beyond what it reaches down low: as that begins, and at
+    /// the very top.
+    rush: [f64; 2],
 }
 
 /// A jet whose nozzles point its nose where no wing could: with the stick held back and a hard pull
@@ -58,11 +61,11 @@ pub struct Loose {
 pub const MODES: [Tuning; 4] = [
     Tuning {
         name: "SLOW", dry: 0.9, burner: 1.3, high: None, takeoff: 0.5, stall: 0.35, accel: 0.02, gravity: 0.006,
-        bleed: 0.0, turn: 10.0, corner: 9.0, roll: 26.0, least: 0.7, radar: false, shown: 72.0, loose: None, chutes: None,
+        bleed: 0.0, turn: 10.0, corner: 9.0, roll: 26.0, least: 0.7, radar: false, shown: 72.0, loose: None, chutes: None, rush: EVEN,
     },
     Tuning {
         name: "FAST", dry: 2.4, burner: 3.6, high: None, takeoff: 0.9, stall: 0.6, accel: 0.03, gravity: 0.015,
-        bleed: 0.0, turn: 10.0, corner: 9.0, roll: 28.0, least: 0.7, radar: false, shown: 72.0, loose: None, chutes: None,
+        bleed: 0.0, turn: 10.0, corner: 9.0, roll: 28.0, least: 0.7, radar: false, shown: 72.0, loose: None, chutes: None, rush: EVEN,
     },
     REAL,
     Tuning { name: "REALISTIC + RADAR", least: 1.6, radar: true, ..REAL },
@@ -71,7 +74,7 @@ pub const MODES: [Tuning; 4] = [
 /// than weight, as the real one, and reaches that one's 2,412 km/h: 670 blocks a second.
 const REAL: Tuning = Tuning {
     name: "REALISTIC", dry: 2.2, burner: 4.0, high: Some([24.0, 33.5]), takeoff: 1.1, stall: 0.75, accel: 0.022, gravity: 0.028,
-    bleed: 0.0021, turn: 8.0, corner: 2.6, roll: 24.0, least: 3.5, radar: false, shown: 72.0, loose: None, chutes: None,
+    bleed: 0.0021, turn: 8.0, corner: 2.6, roll: 24.0, least: 3.5, radar: false, shown: 72.0, loose: None, chutes: None, rush: EVEN,
 };
 
 /// The Su-57's. A little slower everywhere, 2,135 km/h at the most, which is 593 blocks a second. It
@@ -80,18 +83,18 @@ const REAL: Tuning = Tuning {
 pub const FELON: [Tuning; 4] = [
     Tuning {
         name: "SLOW", dry: 0.85, burner: 1.25, high: None, takeoff: 0.44, stall: 0.28, accel: 0.02, gravity: 0.006,
-        bleed: 0.0, turn: 12.0, corner: 9.0, roll: 29.0, least: 0.7, radar: false, shown: 72.0, loose: LOOSE, chutes: CHUTES,
+        bleed: 0.0, turn: 12.0, corner: 9.0, roll: 29.0, least: 0.7, radar: false, shown: 72.0, loose: LOOSE, chutes: CHUTES, rush: EVEN,
     },
     Tuning {
         name: "FAST", dry: 2.25, burner: 3.4, high: None, takeoff: 0.8, stall: 0.5, accel: 0.028, gravity: 0.015,
-        bleed: 0.0, turn: 12.5, corner: 9.0, roll: 31.0, least: 0.7, radar: false, shown: 72.0, loose: LOOSE, chutes: CHUTES,
+        bleed: 0.0, turn: 12.5, corner: 9.0, roll: 31.0, least: 0.7, radar: false, shown: 72.0, loose: LOOSE, chutes: CHUTES, rush: EVEN,
     },
     HEAVY,
     Tuning { name: "REALISTIC + RADAR", least: 1.5, radar: true, ..HEAVY },
 ];
 const HEAVY: Tuning = Tuning {
     name: "REALISTIC", dry: 2.1, burner: 3.8, high: Some([19.4, 29.65]), takeoff: 0.95, stall: 0.55, accel: 0.021, gravity: 0.028,
-    bleed: 0.0027, turn: 10.5, corner: 2.2, roll: 27.0, least: 3.0, radar: false, shown: 72.0, loose: LOOSE, chutes: CHUTES,
+    bleed: 0.0027, turn: 10.5, corner: 2.2, roll: 27.0, least: 3.0, radar: false, shown: 72.0, loose: LOOSE, chutes: CHUTES, rush: EVEN,
 };
 
 /// The F-16's. The lightest: it gains speed the soonest and rolls the quickest, and with the burner
@@ -100,21 +103,45 @@ const HEAVY: Tuning = Tuning {
 pub const FALCON: [Tuning; 4] = [
     Tuning {
         name: "SLOW", dry: 0.88, burner: 1.3, high: None, takeoff: 0.48, stall: 0.32, accel: 0.024, gravity: 0.006,
-        bleed: 0.0, turn: 11.0, corner: 9.0, roll: 36.0, least: 0.7, radar: false, shown: 72.0, loose: None, chutes: None,
+        bleed: 0.0, turn: 11.0, corner: 9.0, roll: 36.0, least: 0.7, radar: false, shown: 72.0, loose: None, chutes: None, rush: EVEN,
     },
     Tuning {
         name: "FAST", dry: 2.3, burner: 3.5, high: None, takeoff: 0.85, stall: 0.55, accel: 0.034, gravity: 0.015,
-        bleed: 0.0, turn: 11.0, corner: 9.0, roll: 38.0, least: 0.7, radar: false, shown: 72.0, loose: None, chutes: None,
+        bleed: 0.0, turn: 11.0, corner: 9.0, roll: 38.0, least: 0.7, radar: false, shown: 72.0, loose: None, chutes: None, rush: EVEN,
     },
     LIGHT,
     Tuning { name: "REALISTIC + RADAR", least: 1.6, radar: true, ..LIGHT },
 ];
 const LIGHT: Tuning = Tuning {
     name: "REALISTIC", dry: 2.05, burner: 3.9, high: Some([14.0, 29.45]), takeoff: 1.0, stall: 0.68, accel: 0.026, gravity: 0.028,
-    bleed: 0.0017, turn: 9.2, corner: 2.4, roll: 34.0, least: 3.2, radar: false, shown: 72.0, loose: None, chutes: None,
+    bleed: 0.0017, turn: 9.2, corner: 2.4, roll: 34.0, least: 3.2, radar: false, shown: 72.0, loose: None, chutes: None, rush: EVEN,
+};
+
+/// The SR-71's. By far the fastest, with the burner: 3,530 km/h, which is 980 blocks a second and more
+/// than three times the speed of sound. It is long and heavy, so it needs the longest run, rolls the
+/// slowest and turns the widest, and a turn costs it the most. Its engines draw the more air the
+/// faster it goes: it gathers speed slowly at first and then harder and harder.
+pub const BLACKBIRD: [Tuning; 4] = [
+    Tuning {
+        name: "SLOW", dry: 0.95, burner: 1.4, high: None, takeoff: 0.6, stall: 0.42, accel: 0.016, gravity: 0.006,
+        bleed: 0.0, turn: 5.5, corner: 9.0, roll: 14.0, least: 0.5, radar: false, shown: 72.0, loose: None, chutes: CHUTES, rush: RAM,
+    },
+    Tuning {
+        name: "FAST", dry: 2.6, burner: 4.4, high: None, takeoff: 1.05, stall: 0.72, accel: 0.026, gravity: 0.015,
+        bleed: 0.0, turn: 5.5, corner: 9.0, roll: 15.0, least: 0.5, radar: false, shown: 72.0, loose: None, chutes: CHUTES, rush: RAM,
+    },
+    SWIFT,
+    Tuning { name: "REALISTIC + RADAR", least: 1.0, radar: true, ..SWIFT },
+];
+const SWIFT: Tuning = Tuning {
+    name: "REALISTIC", dry: 2.3, burner: 4.4, high: Some([15.3, 49.02]), takeoff: 1.3, stall: 0.9, accel: 0.017, gravity: 0.028,
+    bleed: 0.0034, turn: 4.6, corner: 2.6, roll: 13.0, least: 1.8, radar: false, shown: 72.0, loose: None, chutes: CHUTES, rush: RAM,
 };
 const LOOSE: Option<Loose> = Some(Loose { turn: 17.0, grip: 0.02, drag: 0.05 });
 const CHUTES: Option<f64> = Some(0.03);
+/// Eight seconds to the top, and the ramjets', which take twelve, but to half as much again.
+const EVEN: [f64; 2] = [0.19, 0.19];
+const RAM: [f64; 2] = [0.08, 0.36];
 /// Degrees the nose has to have come round in the last third of a second for the jet to begin to let
 /// go and to do so altogether, so that a gentle turn on the way in to land is none; and the angle
 /// to its way past which it does not take hold again by itself.
@@ -142,6 +169,16 @@ impl Tuning {
         let slow = self.takeoff * (1.0 - 0.6 * f64::from(by));
         Self { turn: self.turn + (turn - self.turn) * by, corner: self.corner.max(LOW_SPEED * f64::from(by)), takeoff: slow, ..*self }
     }
+
+    /// The most it ever does, at full stretch if the mode has that.
+    pub fn top(&self) -> f64 {
+        self.high.map_or(self.burner, |h| h[1])
+    }
+
+    /// Nothing drives it faster than this, not even a dive.
+    fn most(&self) -> f64 {
+        self.top().max(33.5) + 0.5
+    }
 }
 
 /// The stick as the jet reads it: `[side, forward]`. The way it is pushed most wins, so that a
@@ -167,11 +204,9 @@ const LIGHTS: f32 = 12.0;
 const BURNS: f64 = 2.0;
 /// No jet goes faster than this near the ground.
 pub const LOW_SPEED: f64 = 4.6;
-const MAX_SPEED: f64 = 34.0;
 /// Above every block of the overworld.
 pub const CEILING: f64 = 330.0;
-/// Speed gained and lost a tick beyond [`LOW_SPEED`]: eight seconds to the top.
-const HIGH_ACCEL: f64 = 0.19;
+/// Speed lost a tick beyond [`LOW_SPEED`].
 const HIGH_DRAG: f64 = 0.25;
 const GRAVITY: f64 = 0.05;
 /// How much of the way to the nose the path comes round in a tick, and at radar speeds.
@@ -286,7 +321,10 @@ impl Flight {
         // Speeding up is thrust, slowing down is drag; wheel brakes bite on the ground. A jet
         // faster than its mode allows (just switched to a slower one) is held back harder.
         let rate = match (target > self.speed, grounded) {
-            (true, _) if target > t.burner => HIGH_ACCEL,
+            (true, _) if target > t.burner => {
+                let on = ((self.speed - t.burner) / (target - t.burner)).clamp(0.0, 1.0);
+                t.rush[0] + (t.rush[1] - t.rush[0]) * on
+            }
             (false, false) if self.speed > LOW_SPEED => HIGH_DRAG,
             (true, _) if self.burner => t.accel * BURNS,
             (true, _) => t.accel,
@@ -313,7 +351,7 @@ impl Flight {
             let brakes = l.drag * (1.0 - along) * f64::from(self.loose) * self.speed * dt;
             self.speed = (self.speed - brakes).max(was.min(least));
         }
-        self.speed = self.speed.clamp(0.0, (burner * 1.15).min(MAX_SPEED).max(self.speed.min(MAX_SPEED)));
+        self.speed = self.speed.clamp(0.0, (burner * 1.15).min(t.most()).max(self.speed.min(t.most())));
 
         let held = c.held.filter(|h| !grounded && h.iter().all(|v| v.is_finite()));
         let drag = c.drag.map(|v| finite(v).clamp(-180.0, 180.0));
@@ -926,5 +964,59 @@ mod tests {
         let top = |c| tuning(c, 2).high.unwrap()[1] * 20.0 * 3.6;
         println!("{:.0} and {:.0} km/h", top(Craft::Raptor), top(Craft::Felon));
         assert!((top(Craft::Felon) - 2135.0).abs() < 5.0);
+    }
+
+    #[test]
+    fn the_sr_71_goes_the_fastest_by_far_and_turns_the_widest() {
+        let top = tuning(Craft::Blackbird, 2).top() * 20.0 * 3.6;
+        println!("{top:.0} km/h, {:.0} blocks a second", top / 3.6);
+        assert!((top - 3530.0).abs() < 5.0);
+        for mode in 0..4 {
+            let us = tuning(Craft::Blackbird, mode);
+            for other in [Craft::Raptor, Craft::Felon, Craft::Falcon] {
+                let them = tuning(other, mode);
+                assert!(us.top() > them.top() && us.takeoff > them.takeoff && us.stall > them.stall && us.roll < them.roll && us.accel < them.accel);
+                assert!(us.turn < them.turn * 0.65 && us.least < them.least && us.bleed >= them.bleed);
+                assert_eq!(us.radar, them.radar);
+            }
+        }
+        // It gathers speed slowly at first, and is ahead of the F-22 in the end.
+        let runs = |craft| {
+            let mut f = Flight { craft, throttle: 1.0, speed: 2.2, burner: true, armed: true, mode: 2, ..Default::default() };
+            let c = Controls { mode: 2, open: true, ..Default::default() };
+            (0..400).map(|_| f.step(c, false)[2]).collect::<Vec<_>>()
+        };
+        let (us, them) = (runs(Craft::Raptor), runs(Craft::Blackbird));
+        let passes = (0..400).find(|n| them[*n] > us[*n]).unwrap();
+        let there = them.iter().position(|v| *v > 48.9).unwrap();
+        println!("as fast as the F-22 after {passes} ticks, at the top after {there}");
+        assert!(them[40] < us[40] * 0.7 && (120..220).contains(&passes) && (220..300).contains(&there));
+        assert!(them.iter().all(|v| *v <= 49.03));
+        // From there it comes down to a speed to land at.
+        let mut f = Flight { craft: Craft::Blackbird, throttle: 1.0, speed: 49.0, burner: true, armed: true, mode: 2, ..Default::default() };
+        fly(&mut f, Controls { throttle: -1.0, mode: 2, open: true, ..Default::default() }, false, 260);
+        assert!(f.speed < LOW_SPEED, "{f:?}");
+    }
+
+    #[test]
+    fn every_jet_lifts_off_within_a_runway_and_stands_again_on_one() {
+        for craft in Craft::ALL {
+            for mode in 0..4 {
+                let c = |throttle| Controls { throttle, mode, ..Default::default() };
+                let mut f = Flight { craft, mode, down: true, ..Default::default() };
+                let mut run = 0.0;
+                while f.speed < f.tuned(mode).takeoff * ROTATES {
+                    run += f.step(c(1.0), true)[2];
+                    assert!(run < 120.0, "{craft:?} {mode}: {f:?}");
+                }
+                let mut f = Flight { craft, mode, down: true, speed: f.speed, ..Default::default() };
+                let mut stops = 0.0;
+                while f.speed > 0.01 {
+                    stops += f.step(c(-1.0), true)[2];
+                    assert!(stops < 120.0, "{craft:?} {mode}: {f:?}");
+                }
+                println!("{craft:?} {mode}: up after {run:.0} blocks, stands after {stops:.0}");
+            }
+        }
     }
 }

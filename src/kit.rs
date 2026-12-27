@@ -20,6 +20,10 @@ pub const WHITE: Patch = [820.0, 900.0, 860.0, 940.0];
 /// are, which run down it: from above and from below by their middles, and the sides on their sides,
 /// their upper edges to the right on the left one and to the left on the right one. Of those, where
 /// one begins and how far under the axis, and where the other and how far above.
+///
+/// A jet too long for that has them lying, the nose to the left, with so many texels for a block
+/// across as `lying` says: from above and from below again by their middles, how far down those are,
+/// and the sides by their upper edges, how far down and how far above the axis.
 pub struct Plan {
     pub nose: f32,
     pub texels: f32,
@@ -27,6 +31,7 @@ pub struct Plan {
     pub bottom: f32,
     pub left: [f32; 2],
     pub right: [f32; 2],
+    pub lying: Option<f32>,
 }
 
 #[derive(Clone, Copy)]
@@ -40,6 +45,15 @@ enum View {
 impl Plan {
     fn pixel(&self, view: View, p: P) -> [f32; 2] {
         let (down, up) = (6.0 + (self.nose - p[2]) * self.texels, p[1] - AXIS);
+        if let Some(texels) = self.lying {
+            let across = match view {
+                View::Top => self.top + p[0] * texels,
+                View::Bottom => self.bottom - p[0] * texels,
+                View::Left => self.left[0] + (self.left[1] - up) * texels,
+                View::Right => self.right[0] + (self.right[1] - up) * texels,
+            };
+            return [down, across];
+        }
         match view {
             View::Top => [self.top - p[0] * self.texels, down],
             View::Bottom => [self.bottom + p[0] * self.texels, down],
@@ -113,6 +127,9 @@ impl Kit {
             () if n[0] > 0.0 => View::Left,
             () => View::Right,
         };
+        // A patch runs down with the first two corners, and so along the jet unless that lies.
+        let [a, b, c, d] = corners;
+        let corners = if self.plan.lying.is_some() { [d, a, b, c] } else { corners };
         let [a, b, c, d] = corners.map(|p| self.plan.pixel(view, p));
         let on = [(a[0] + b[0]) / 2.0, (a[1] + d[1]) / 2.0, (c[0] + d[0]) / 2.0, (b[1] + c[1]) / 2.0];
         self.patch(on, corners, 0xFFFFFF, Part::Body, Limb::Still);

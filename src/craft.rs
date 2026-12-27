@@ -7,7 +7,7 @@ use super::{
     hitbox::{self, AXIS, P},
     model::{self, Limb, Quad},
     rules::{self, Tuning},
-    su57,
+    sr71, su57,
 };
 use std::sync::OnceLock;
 
@@ -20,6 +20,8 @@ pub enum Craft {
     Felon,
     /// The F-16: small, with one engine. The quickest to roll, and it carries the most.
     Falcon,
+    /// The SR-71: the longest and by far the fastest, the widest in its turns, and without any weapon.
+    Blackbird,
 }
 
 /// What is particular to one kind.
@@ -30,8 +32,13 @@ pub struct Frame {
     pub key: &'static str,
     pub id: &'static str,
     pub texture: &'static str,
+    /// The quarters its sheet comes in, if it is too large for one picture.
+    pub quarters: Option<&'static [&'static str; 4]>,
     /// The pilot's place in the jet: up, and ahead of its middle.
     pub seat: [f64; 2],
+    /// How far it reaches from its middle, and how much further off than from the F-22 it is seen.
+    pub long: f64,
+    pub back: f64,
     /// The radius of its main wheels.
     pub tyre: f32,
     pub boxes: &'static [[P; 2]],
@@ -40,7 +47,7 @@ pub struct Frame {
     pub feels: [P; 4],
     pub modes: &'static [Tuning; 4],
     pub load: Load,
-    pub gun: Gun,
+    pub gun: Option<Gun>,
     pub look: Look,
     /// Its engines' pitch against the F-22's, and the cannon's.
     pub deep: [f32; 2],
@@ -50,6 +57,8 @@ pub struct Frame {
     missile: fn(u8, f32) -> Vec<Quad>,
     rail: fn(u8) -> Option<P>,
     swing: fn(Limb, [f32; 3]) -> Option<Swing>,
+    /// Its brake parachutes, so far open and at such a time, if it has any.
+    brakes: fn(f32, f32) -> Vec<Quad>,
 }
 
 /// The cannon.
@@ -70,6 +79,10 @@ pub struct Look {
     pub hinge: f64,
     /// How wide their flames are, and how high for that where they come out.
     pub flame: [f64; 2],
+    /// How much longer they are than the F-22's with the burner, and the bright knots in them.
+    pub burn: [f64; 2],
+    /// The colour it lights with, if that is another.
+    pub lights: Option<[f32; 3]>,
     pub tip: P,
     /// The cannon's mouth, the ticks between its tracers, and how thick they are.
     pub gun: P,
@@ -116,13 +129,14 @@ pub struct Thrust {
 }
 
 impl Craft {
-    pub const ALL: [Self; 3] = [Self::Raptor, Self::Felon, Self::Falcon];
+    pub const ALL: [Self; 4] = [Self::Raptor, Self::Felon, Self::Falcon, Self::Blackbird];
 
     pub fn frame(self) -> &'static Frame {
         match self {
             Self::Raptor => &RAPTOR,
             Self::Felon => &FELON,
             Self::Falcon => &FALCON,
+            Self::Blackbird => &BLACKBIRD,
         }
     }
 
@@ -152,6 +166,24 @@ impl Craft {
         (self.frame().rail)(n)
     }
 
+    /// Its brake parachutes, `open` from 0 to 1, and the time in ticks that sways them.
+    pub fn brakes(self, open: f32, time: f32) -> Vec<Quad> {
+        (self.frame().brakes)(open, time)
+    }
+
+    /// Whether it has anything to shoot with.
+    pub fn armed(self) -> bool {
+        self.frame().gun.is_some() || self.frame().load.missiles > 0
+    }
+
+    /// The picture that this part of its sheet is in, and where there.
+    pub fn painted(self, uv: [f32; 4]) -> (&'static str, [f32; 4]) {
+        let Some(quarters) = self.frame().quarters else { return (self.frame().texture, uv) };
+        let half = [0, 1].map(|i| usize::from(uv[i] + uv[i + 2] > 16.0));
+        let on = std::array::from_fn(|i| ((uv[i] - half[i % 2] as f32 * 8.0) * 2.0).clamp(0.0, 16.0));
+        (quarters[half[0] + half[1] * 2], on)
+    }
+
     /// How a part of it stands in a pull up, a roll to the right and a turn of the nose to the left.
     pub fn swung(self, limb: Limb, way: [f32; 3]) -> Option<Swing> {
         (self.frame().swing)(limb, way)
@@ -176,18 +208,23 @@ static RAPTOR: Frame = Frame {
     key: "fighter",
     id: "mobile_fighters:fighter",
     texture: "mobile_fighters:entity/fighter",
+    quarters: None,
     seat: [0.85, 5.2],
+    long: 11.0,
+    back: 1.0,
     tyre: 0.38,
     boxes: &hitbox::BOXES,
     probes: &hitbox::PROBES,
     feels: [[0.0, 1.8, 8.0], [0.0, 1.0, 0.0], [5.0, 1.65, -1.0], [-5.0, 1.65, -1.0]],
     modes: &rules::MODES,
     load: arms::RAPTOR,
-    gun: Gun { range: 160.0, harm: 7.0, every: 2, muzzle: [9.5, 1.75] },
+    gun: Some(Gun { range: 160.0, harm: 7.0, every: 2, muzzle: [9.5, 1.75] }),
     look: Look {
         nozzles: &[[0.5, AXIS, -5.28], [-0.5, AXIS, -5.28]],
         hinge: -4.58,
         flame: [1.0, 0.62],
+        burn: [1.0, 5.0],
+        lights: None,
         tip: [5.7, AXIS - 0.13, -2.1],
         // Out of the right wing's root.
         gun: [-0.95, AXIS + 0.34, 5.6],
@@ -205,6 +242,7 @@ static RAPTOR: Frame = Frame {
     missile: |_, time| model::missile(time),
     rail: |_| None,
     swing: model::swung,
+    brakes: |_, _| Vec::new(),
 };
 
 static FELON: Frame = Frame {
@@ -212,7 +250,10 @@ static FELON: Frame = Frame {
     key: "su57",
     id: "mobile_fighters:su57",
     texture: "mobile_fighters:entity/su57",
+    quarters: None,
     seat: [0.85, 5.7],
+    long: 11.0,
+    back: 1.0,
     tyre: 0.43,
     boxes: &su57::BOXES,
     probes: &su57::PROBES,
@@ -220,12 +261,14 @@ static FELON: Frame = Frame {
     modes: &rules::FELON,
     load: arms::FELON,
     // Fewer rounds, but of 30 millimetres.
-    gun: Gun { range: 180.0, harm: 16.0, every: 4, muzzle: [9.9, 1.75] },
+    gun: Some(Gun { range: 180.0, harm: 16.0, every: 4, muzzle: [9.9, 1.75] }),
     look: Look {
         nozzles: &[[1.16, AXIS - 0.03, -6.13], [-1.16, AXIS - 0.03, -6.13]],
         hinge: -4.9,
         // Round, where the F-22's are flat.
         flame: [1.12, 1.0],
+        burn: [1.0, 5.0],
+        lights: None,
         tip: [5.95, AXIS - 0.1, -3.2],
         gun: [-0.78, AXIS + 0.12, 5.3],
         tracer: [1.6, 0.17],
@@ -242,6 +285,7 @@ static FELON: Frame = Frame {
     missile: |_, time| su57::missile(time),
     rail: |_| None,
     swing: su57::swung,
+    brakes: su57::brakes,
 };
 
 static FALCON: Frame = Frame {
@@ -249,7 +293,10 @@ static FALCON: Frame = Frame {
     key: "f16",
     id: "mobile_fighters:f16",
     texture: "mobile_fighters:entity/f16",
+    quarters: None,
     seat: [0.80, 3.55],
+    long: 11.0,
+    back: 1.0,
     tyre: f16::TYRE,
     boxes: &f16::BOXES,
     probes: &f16::PROBES,
@@ -257,11 +304,13 @@ static FALCON: Frame = Frame {
     modes: &rules::FALCON,
     load: arms::FALCON,
     // The same cannon as the F-22's.
-    gun: Gun { range: 160.0, harm: 7.0, every: 2, muzzle: [7.7, 1.75] },
+    gun: Some(Gun { range: 160.0, harm: 7.0, every: 2, muzzle: [7.7, 1.75] }),
     look: Look {
         nozzles: &[[0.0, AXIS - 0.05, -5.05]],
         hinge: -4.4,
         flame: [1.20, 1.0],
+        burn: [1.0, 5.0],
+        lights: None,
         tip: [4.04, AXIS, -2.35],
         // On the left, over the strake behind the cockpit.
         gun: [0.62, AXIS + 0.22, 2.9],
@@ -279,6 +328,49 @@ static FALCON: Frame = Frame {
     missile: f16::missile,
     rail: f16::rail,
     swing: f16::swung,
+    brakes: |_, _| Vec::new(),
+};
+
+static BLACKBIRD: Frame = Frame {
+    name: "SR-71 BLACKBIRD",
+    key: "sr71",
+    id: "mobile_fighters:sr71",
+    texture: sr71::QUARTERS[3],
+    quarters: Some(&sr71::QUARTERS),
+    seat: [0.95, 12.70],
+    long: 18.5,
+    back: 1.45,
+    tyre: sr71::TYRE,
+    boxes: &sr71::BOXES,
+    probes: &sr71::PROBES,
+    feels: [[0.0, 1.5, 15.2], [0.0, 1.1, 0.0], [6.4, 1.7, -5.8], [-6.4, 1.7, -5.8]],
+    modes: &rules::BLACKBIRD,
+    load: arms::BLACKBIRD,
+    gun: None,
+    look: Look {
+        nozzles: &[[3.39, AXIS + 0.30, -8.36], [-3.39, AXIS + 0.30, -8.36]],
+        hinge: -7.4,
+        flame: [2.05, 1.0],
+        burn: [1.7, 9.0],
+        // What sets its hard fuel on fire burns green.
+        lights: Some([0.25, 1.0, 0.35]),
+        tip: [7.03, AXIS, -7.2],
+        gun: [0.0; 3],
+        tracer: [1.0, 0.0],
+        lamps: [[6.95, AXIS + 0.04, -7.0], [2.83, AXIS + 3.24, -7.6]],
+        wheels: [2.02, 0.2, -1.0],
+        mist: [[2.0, -2.4, 1.9, 4.2], [5.2, -5.6, 1.6, 2.0]],
+        shadow: [[2.6, 1.6, 14.0], [-3.6, 4.3, 5.6], [-6.4, 6.9, 2.0]],
+        hurt: [3.39, AXIS + 1.0, -4.0],
+        laser: None,
+    },
+    deep: [0.80, 1.0],
+    shape: sr71::jet,
+    gear: sr71::gear,
+    missile: |_, _| Vec::new(),
+    rail: |_| None,
+    swing: sr71::swung,
+    brakes: sr71::brakes,
 };
 
 #[cfg(test)]
@@ -315,8 +407,8 @@ mod tests {
                 assert!((0..3).all(|i| (t.root[i] - c.frame().look.nozzles[n][i]).abs() < 1e-9));
             }
             let up = c.thrust([15.0, 0.0, 0.0]);
-            // The F-16's stands still.
-            let turns = c != Craft::Falcon;
+            // The F-16's stands still, and so do the SR-71's.
+            let turns = matches!(c, Craft::Raptor | Craft::Felon);
             assert!(up.iter().flatten().zip(still.iter().flatten()).all(|(u, s)| (u.back[1] > 0.1 && u.root[1] > s.root[1]) == turns), "{up:?}");
         }
         // Only the Su-57's go apart in a roll.
@@ -325,5 +417,26 @@ mod tests {
             (l.back[1] - r.back[1]).abs()
         };
         assert!(apart(Craft::Raptor) < 1e-6 && apart(Craft::Felon) > 0.1);
+    }
+
+    #[test]
+    fn only_the_sr_71_has_no_weapon_and_none_of_its_paint_lies_across_two_pictures() {
+        for c in Craft::ALL {
+            assert_eq!(c.armed(), c != Craft::Blackbird);
+            assert_eq!(c.frame().gun.is_some(), c.frame().load.missiles > 0);
+        }
+        let jet = Craft::Blackbird;
+        let mut seen = [0; 4];
+        for q in jet.shape().iter().chain(&jet.gear(0.3, 1.0)).chain(&jet.brakes(1.0, 0.0)) {
+            let [a, b] = [0, 1].map(|i| [q.uv[i].min(q.uv[i + 2]), q.uv[i].max(q.uv[i + 2])]);
+            assert!([a, b].iter().all(|s| s[1] <= 8.001 || s[0] >= 7.999), "{:?}", q.uv);
+            let (name, on) = jet.painted(q.uv);
+            seen[sr71::QUARTERS.iter().position(|n| *n == name).unwrap()] += 1;
+            assert!(on.iter().all(|v| (0.0..=16.0).contains(v)));
+        }
+        assert!(seen.iter().all(|n| *n > 20), "{seen:?}");
+        assert_eq!(jet.painted([1.0, 2.0, 3.0, 4.0]), (sr71::QUARTERS[0], [2.0, 4.0, 6.0, 8.0]));
+        assert_eq!(jet.painted([9.0, 10.0, 16.0, 16.0]), (sr71::QUARTERS[3], [2.0, 4.0, 16.0, 16.0]));
+        assert_eq!(Craft::Raptor.painted([1.0, 2.0, 3.0, 4.0]), ("mobile_fighters:entity/fighter", [1.0, 2.0, 3.0, 4.0]));
     }
 }

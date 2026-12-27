@@ -643,9 +643,9 @@ mod tests {
 
     #[test]
     fn a_dive_at_full_speed_never_goes_under_land_that_has_yet_to_come() {
-        for down in [20.0, 48.0, 75.0] {
+        for (craft, speed, down) in [Craft::Raptor, Craft::Blackbird].into_iter().zip([33.0, 48.5]).flat_map(|(c, v)| [20.0, 48.0, 75.0].map(|d| (c, v, d))) {
             let turn = Turn::new(0.0, down, 0.0);
-            let mut p = Pilot::new([0.0, 700.0, 0.0], Flight { throttle: 1.0, speed: 33.0, burner: true, armed: true, mode: 2, pitch: down, ..Default::default() }, false);
+            let mut p = Pilot::new([0.0, 700.0, 0.0], Flight { craft, throttle: 1.0, speed, burner: true, armed: true, mode: 2, pitch: down, ..Default::default() }, false);
             (p.turn, p.aim.look) = (turn, turn);
             let (mut low, mut last, mut slow) = (f64::INFINITY, p.at, f64::INFINITY);
             for _ in 0..260 {
@@ -654,8 +654,8 @@ mod tests {
                 last = p.at;
                 slow = slow.min(p.go.iter().map(|v| v * v).sum::<f64>().sqrt());
             }
-            assert!((68.0..90.0).contains(&low), "{down} down: {low}");
-            assert!(slow > 30.0, "{down} down: as slow as {slow} on its way out");
+            assert!((68.0..90.0).contains(&low), "{craft:?} {down} down: {low}");
+            assert!(slow > speed * 0.9, "{craft:?} {down} down: as slow as {slow} on its way out");
             let look = p.aim.look.angles(0.0)[1];
             assert!(look < 12.0 && p.lost.is_none() && p.speed() > 25.0, "{down} down: looks {look} at {last:?}");
         }
@@ -756,12 +756,14 @@ mod tests {
     #[test]
     fn at_top_speed_it_goes_through_nothing() {
         let wall = Made { tops: |_, z| Some(if z == 900 { 200 } else { 64 }), sea: 0.0 };
-        let mut p = cruising(120.0, 2);
-        (p.flight.speed, p.flight.burner, p.flight.armed) = (33.0, true, true);
-        for _ in 0..40 {
-            p.fly(&wall, None, Hands { mode: 2, ..Hands::default() }, 1.0);
+        for (craft, speed) in [(Craft::Raptor, 33.0), (Craft::Blackbird, 49.0)] {
+            let mut p = cruising(120.0, 2);
+            (p.flight.craft, p.flight.speed, p.flight.burner, p.flight.armed) = (craft, speed, true, true);
+            for _ in 0..40 {
+                p.fly(&wall, None, Hands { mode: 2, ..Hands::default() }, 1.0);
+            }
+            assert!(p.lost.is_some() && (890.0..901.0).contains(&p.at[2]), "{:?}", p.at);
         }
-        assert!(p.lost.is_some() && (890.0..901.0).contains(&p.at[2]), "{:?}", p.at);
     }
 
     #[test]

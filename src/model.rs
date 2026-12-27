@@ -421,6 +421,11 @@ impl Sheet {
         }
     }
 
+    /// A plain quad of the landing gear, in one colour.
+    pub fn quad_plain(&mut self, corners: [P; 4], tint: u32) {
+        self.quad(WHITE, corners, tint, Part::Gear);
+    }
+
     /// Turns the quads from `first` on about a point, in the plane of two axes.
     pub fn swing(&mut self, first: usize, [a, b]: [usize; 2], about: [f32; 2], angle: f32) {
         let (s, c) = angle.sin_cos();
@@ -486,7 +491,7 @@ pub fn flames(look: &Look, thrust: [Option<Thrust>; 2], throttle: f32, burner: b
         return s.0;
     }
     let (length, wide, tints) = if burner {
-        (4.6, 1.08, [0xDCE8FF, 0xFFF2B8, 0xFFC848, 0xFF8E24, 0xE24A12])
+        (4.6 * look.burn[0] as f32, 1.08, [0xDCE8FF, 0xFFF2B8, 0xFFC848, 0xFF8E24, 0xE24A12])
     } else {
         (0.5 + 1.7 * throttle, 0.86, [0xFFE8B0, 0xFFC060, 0xFF9034, 0xDC5A1A, 0x9C3612])
     };
@@ -660,7 +665,7 @@ mod tests {
 
     #[test]
     fn every_quad_is_finite_on_the_sheet_and_not_empty() {
-        for (craft, most) in [(Craft::Raptor, 1100), (Craft::Felon, 2300), (Craft::Falcon, 2500)] {
+        for (craft, most) in [(Craft::Raptor, 1100), (Craft::Felon, 2300), (Craft::Falcon, 2500), (Craft::Blackbird, 3000)] {
             let mut jet = craft.shape().to_vec();
             jet.extend(craft.gear(0.7, 1.0));
             println!("{craft:?}: {} quads with the gear down", jet.len());

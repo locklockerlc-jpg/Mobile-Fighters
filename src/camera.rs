@@ -196,8 +196,10 @@ impl Camera {
         // The air shakes it a little, never the jet: that stays where the finger has it.
         let shakes = f64::from((fast * 0.02 + over * 0.05) * stirs + kicked * 0.10);
         let wave = |a: f32, b: f32| f64::from((self.time * a).sin() + (self.time * b + 1.3).sin()) * shakes;
-        let back = view.back + (self.more + f64::from(kicked) * 3.4) * (view.back / 15.5).min(1.6);
-        let off = [wave(1.9, 3.1), view.up - f64::from(over) * 0.5 + wave(2.3, 3.7), -back];
+        // A longer jet is seen from further off.
+        let long = p.flight.craft.frame().back;
+        let back = view.back * long + (self.more + f64::from(kicked) * 3.4) * (view.back / 15.5).min(1.6);
+        let off = [wave(1.9, 3.1), view.up * long - f64::from(over) * 0.5 + wave(2.3, 3.7), -back];
         // Where it stands `lift` degrees higher, how it is turned there, and how much of the way is clear.
         let [round, over] = self.orbit;
         let stand = |lift: f32| {
@@ -234,7 +236,7 @@ impl Camera {
             let way = if speed > 0.05 { p.go.map(|v| v / speed) } else { p.drawn().ahead() };
             let side = [-way[2], 0.0, way[0]];
             let level = side[0].hypot(side[2]).max(0.2);
-            let out = 7.0 + speed.min(4.0) * 1.5;
+            let out = 7.0 * p.flight.craft.frame().back + speed.min(4.0) * 1.5;
             let to = std::array::from_fn(|i| middle[i] + way[i] * ahead + side[i] / level * out + if i == 1 { 2.0 } else { 0.0 });
             let clear = (sight(middle, to) - 0.03).max(0.1);
             self.place = Some(std::array::from_fn(|i| middle[i] + (to[i] - middle[i]) * clear));

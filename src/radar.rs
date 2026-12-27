@@ -7,8 +7,11 @@ use std::hash::Hash;
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-/// How far ahead it looks, in blocks: two seconds at top speed.
+/// How far ahead it looks, in blocks: two seconds at 670 a second, and as long at any greater speed.
 pub const LOOK: f64 = 1360.0;
+pub fn look(speed: f64) -> f64 {
+    (speed * 40.0).max(LOOK)
+}
 /// Blocks kept between the land and the wheels: over loaded land, and over land foretold
 /// without its trees.
 pub const CLEAR_SEEN: f64 = 9.0;
@@ -109,13 +112,14 @@ impl<L: Copy + Eq + Hash + Send + 'static> Radar<L> {
         Some(Self { known, ask })
     }
 
-    /// What is foretold along the way from `at` towards `aim` (a level unit vector), as distance
-    /// and height, and asks for what is missing, nearest first.
+    /// What is foretold along the way from `at` towards `aim` (a level unit vector) and `look` blocks
+    /// far, as distance and height, and asks for what is missing, nearest first.
     pub fn sweep(
         &self,
         level: L,
         at: [f64; 3],
         aim: [f64; 2],
+        look: f64,
         generator: impl FnOnce() -> Option<DetachedChunkGenerator>,
     ) -> Vec<(f64, f64)> {
         let mut known = lock(&self.known);
@@ -124,7 +128,7 @@ impl<L: Copy + Eq + Hash + Send + 'static> Radar<L> {
         }
         let (mut out, mut missing) = (Vec::new(), Vec::new());
         let mut last = [None; 3];
-        for step in 0..(LOOK / 8.0) as i32 * 3 {
+        for step in 0..(look / 8.0) as i32 * 3 {
             let d = f64::from(step / 3) * 8.0;
             let lane = (step % 3) as usize;
             let side = (lane as f64 - 1.0) * ASIDE;
@@ -157,12 +161,12 @@ impl<L: Copy + Eq + Hash + Send + 'static> Radar<L> {
 mod tests {
     use super::*;
 
-    /// Flies level at `y` over `land` at top speed and gives the least clearance and the path.
-    fn run(y: f64, dive: f64, land: impl Fn(f64) -> f64) -> (f64, Vec<f64>) {
-        let (mut y, mut x, along) = (y, 0.0, 33.5);
+    /// Flies level at `y` over `land` so fast and gives the least clearance and the path.
+    fn run(y: f64, along: f64, dive: f64, land: impl Fn(f64) -> f64) -> (f64, Vec<f64>) {
+        let (mut y, mut x) = (y, 0.0);
         let (mut g, mut path, mut least) = (Guide::default(), Vec::new(), f64::INFINITY);
         for _ in 0..200 {
-            let needs = (0..(LOOK / 16.0) as i32).map(|i| f64::from(i) * 16.0).map(|d| (d, land(x + d) + CLEAR_TOLD));
+            let needs = (0..(look(along) / 16.0) as i32).map(|i| f64::from(i) * 16.0).map(|d| (d, land(x + d) + CLEAR_TOLD));
             y += g.climb(y, along, dive, needs, 1.0);
             x += along;
             least = least.min(y - land(x));
@@ -174,12 +178,14 @@ mod tests {
     #[test]
     fn it_clears_mountains_and_comes_back_to_its_height() {
         let peak = |x: f64| if (2000.0..2600.0).contains(&x) { 250.0 } else { 64.0 };
-        let (least, path) = run(100.0, 0.0, peak);
-        assert!(least >= 15.0, "{least}");
-        assert_eq!((path[0], *path.last().unwrap()), (100.0, 100.0));
-        assert!(path.iter().fold(0.0f64, |a, b| a.max(*b)) < 290.0);
-        let steps = path.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f64::max);
-        assert!(steps < 36.0, "smooth: {steps}");
+        for along in [33.5, 49.0] {
+            let (least, path) = run(100.0, along, 0.0, peak);
+            assert!(least >= 15.0, "{least}");
+            assert_eq!((path[0], *path.last().unwrap()), (100.0, 100.0));
+            assert!(path.iter().fold(0.0f64, |a, b| a.max(*b)) < 290.0);
+            let steps = path.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f64::max);
+            assert!(steps < along * 1.08, "smooth: {steps}");
+        }
     }
 
     #[test]
@@ -196,9 +202,11 @@ mod tests {
     #[test]
     fn a_dive_at_top_speed_skims_the_land() {
         let hills = |x: f64| 90.0 + 30.0 * (x / 300.0).sin();
-        let (least, path) = run(200.0, -20.0, hills);
-        assert!(least >= 15.0, "{least}");
-        assert!(path[100..].iter().all(|y| *y < 175.0));
+        for along in [33.5, 49.0] {
+            let (least, path) = run(200.0, along, -20.0, hills);
+            assert!(least >= 15.0, "{least}");
+            assert!(path[100..].iter().all(|y| *y < 175.0));
+        }
     }
 
     #[test]

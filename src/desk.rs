@@ -84,6 +84,12 @@ impl Does {
 pub const BAR: [&[Does]; 3] =
     [&[Does::Cannon, Does::Missile, Does::Flares], &[Does::Speed, Does::View, Does::Look, Does::Smoke, Does::Hands], &[Does::Menu, Does::Eject]];
 
+/// The bar of a jet, `armed` or not: one without a weapon has no keys for any.
+pub fn bar(armed: bool) -> [&'static [Does]; 3] {
+    let [arms, rest, out] = BAR;
+    [if armed { arms } else { &[Does::Flares] }, rest, out]
+}
+
 /// A key's name, short enough for a key cap, and which of the mouse's buttons it is: 0 left, 1
 /// right, 2 the wheel.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

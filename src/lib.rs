@@ -23,6 +23,7 @@ mod radar;
 mod rules;
 mod seen;
 mod show;
+mod sr71;
 mod strike;
 mod su57;
 mod turn;
@@ -153,6 +154,8 @@ struct Touch {
 }
 /// How far a player reaches to the jet's skin, and the leeway the server gives.
 const REACH: f64 = 4.5;
+/// No jet reaches further than this from its middle, with a player's arm.
+const LONGEST: f64 = 23.0;
 const LEEWAY: f64 = 1.5;
 
 /// Server to those near: a jet, or a missile, went up here.
@@ -422,7 +425,7 @@ impl Jet {
     /// how far that is from `at`. None for a jet the server flies.
     fn led(&mut self, stick: Option<(Stick, u32)>, at: [f64; 3]) -> Option<([f64; 3], Flown)> {
         let t = rules::tuning(self.flight.craft, self.flight.mode);
-        let top = t.high.map_or(t.burner, |h| h[1]).max(rules::LOW_SPEED) * 1.15 + 1.0;
+        let top = t.top().max(rules::LOW_SPEED) * 1.15 + 1.0;
         self.slack = (self.slack + top).min(top * 60.0);
         if self.left.take().is_some_and(|l| far(l, at) > 0.05) {
             // Something else moved it: its pilot has to go there too.
@@ -1026,7 +1029,12 @@ impl ClientState {
 
     /// Whether the cannon is held.
     fn fires(&self) -> bool {
-        if phone() { self.keys.jump } else { self.desk.holds }
+        self.armed() && if phone() { self.keys.jump } else { self.desk.holds }
+    }
+
+    /// Whether the jet has any weapon.
+    fn armed(&self) -> bool {
+        self.own.is_none_or(|o| o.pilot.flight.craft.armed())
     }
 
     /// Turns the smoke off, or on again as it was.
@@ -1145,6 +1153,9 @@ impl ClientState {
     /// what the pilot hears of it: at once, not when the server has got round to it.
     fn note(&mut self, asked: [bool; 2]) -> Vec<Cue> {
         let Some((jet, own)) = self.riding.zip(self.own.as_mut()) else { return Vec::new() };
+        let armed = own.pilot.flight.craft.armed();
+        // What is not there does not even click.
+        let asked = [asked[0] && armed, asked[1]];
         let went = own.fire(asked);
         // Hurt before, a lesser blow is the end of it.
         if own.pilot.lost.is_none() && f64::from(own.told.damage) + rules::harm(own.pilot.blow) >= 100.0 {
@@ -2342,8 +2353,9 @@ impl Mod {
         if let Some(names) = &c.names {
             use desk::{Does, Press};
             let shows = desk::Shows { mode: c.mode, view: c.view as u8, smoke: c.smoke, stunt: c.stunt };
-            let cells = ui::bar([w, h], &desk::BAR.map(<[_]>::len));
-            for (cell, does) in cells.iter().zip(desk::BAR.into_iter().flatten().copied()) {
+            let bar = desk::bar(now.craft.armed());
+            let cells = ui::bar([w, h], &bar.map(<[_]>::len));
+            for (cell, does) in cells.iter().zip(bar.into_iter().flatten().copied()) {
                 let left = match does {
                     Does::Missile => Some(now.missiles),
                     Does::Flares => Some(now.salvos),
@@ -2386,7 +2398,9 @@ impl Mod {
                 ui::throttle(&mut out, &b, c.vector, now.throttle, now.burner, grown(0));
                 shown.push(b);
             }
-            for (n, mut b) in buttons.into_iter().enumerate() {
+            // A jet without a weapon has no buttons for any.
+            let buttons = buttons.into_iter().filter(|b| now.craft.armed() || !matches!(b.icon, ui::Icon::Cannon | ui::Icon::Missile));
+            for (n, mut b) in buttons.enumerate() {
                 shift(&mut b);
                 let mut count = None;
                 match &mut b.icon {
@@ -2434,7 +2448,7 @@ impl Mod {
             }
         }
         // The instruments.
-        let best = mode.high.map_or(mode.burner, |h| h[1]) as f32;
+        let best = mode.top() as f32;
         let reading = ui::Reading {
             speed: now.speed * mode.shown,
             part: now.speed / best.max(0.1),
@@ -2489,8 +2503,12 @@ impl Mod {
             let trick = told("COBRA: HOLD {} AND PULL UP HARD", "COBRA: STICK DOWN AND DRAG UP HARD", Does::Slower);
             words.push(ui::Word::new(trick, [w / 2.0, h * 0.25 + 36.0], 1.0, 0xFFFFE060, 0.5));
         }
+        if c.aboard < 160 && !now.craft.armed() {
+            words.push(ui::Word::new("NO WEAPONS: OUTRUN THEM", [w / 2.0, h * 0.25 + 36.0], 1.0, 0xFFFFE060, 0.5));
+        }
         if c.hidden && c.aboard < 160 && c.layout.as_ref().is_some_and(ui::Layout::gestures) {
-            words.push(ui::Word::new("TAP THE SKY: FLARES   HOLD: MISSILE", [w / 2.0, h * 0.25 + 24.0], 1.0, 0xFFE9FFF0, 0.5));
+            let taps = if now.craft.armed() { "TAP THE SKY: FLARES   HOLD: MISSILE" } else { "TAP THE SKY: FLARES" };
+            words.push(ui::Word::new(taps, [w / 2.0, h * 0.25 + 24.0], 1.0, 0xFFE9FFF0, 0.5));
         }
         drop(c);
         for (q, color) in out {
@@ -2894,7 +2912,7 @@ impl Hooks for Mod {
         let Some(level) = me.level(host) else { return };
         let from = event.origin;
         let mut jets = Vec::new();
-        let _ = level.visit_entities_in(host, from.map(|v| v - 14.0), from.map(|v| v + 14.0), &mut |e| {
+        let _ = level.visit_entities_in(host, from.map(|v| v - LONGEST), from.map(|v| v + LONGEST), &mut |e| {
             if is_jet(host, e) {
                 jets.push(e);
             }
@@ -3641,7 +3659,7 @@ impl JetPart {
 
     fn gun(&self, host: &mut dyn ServerHost, jet: EntityRef, pilot: EntityRef, from: [f64; 3], aim: [f64; 3]) {
         let Some(level) = jet.level(host) else { return };
-        let gun = &self.craft.frame().gun;
+        let Some(gun) = &self.craft.frame().gun else { return };
         let far: [f64; 3] = std::array::from_fn(|i| from[i] + aim[i] * gun.range);
         let end = match level.clip(host, from, far, ClipBlock::Collider, ClipFluid::None, CollisionContext::Entity(jet)) {
             Ok(ClipOutcome::Hit(hit)) => hit.location,
@@ -3700,8 +3718,10 @@ impl JetPart {
             let [x, y, z] = e.position(host)?;
             Some([x, y + if is_jet(host, e) { hitbox::AXIS } else { 0.9 }, z])
         };
-        let mut target = held.filter(|_| armed);
-        if armed && (age % 3 == 0 || target.is_some()) {
+        // Without a weapon there is nothing to aim.
+        let hunts = armed && self.craft.armed();
+        let mut target = held.filter(|_| hunts);
+        if hunts && (age % 3 == 0 || target.is_some()) {
             // Everything ahead, now and then; the one in hand, every tick.
             let mut best: Option<(f64, EntityRef)> = None;
             let mut seen = Vec::new();
@@ -3742,7 +3762,7 @@ impl JetPart {
             asked || load.pod && s.shots.values().any(|m| m.jet == jet && m.spot.is_some())
         };
         let to = std::array::from_fn(|i| from[i] + aim[i] * arms::REACHES);
-        let spot = if spot && armed { ground(host, level, from, to, CollisionContext::Entity(jet)) } else { None };
+        let spot = if spot && hunts { ground(host, level, from, to, CollisionContext::Entity(jet)) } else { None };
         let locks = load.locks(target.and_then(|t| craft(host, t.0)));
         let locked = target.filter(|t| t.1 >= locks);
         let (launched, flared, count, left) = {
@@ -3778,7 +3798,7 @@ impl JetPart {
         };
         if flared {
             play("mobile_fighters:flare_dispense", 3.0, 1.0);
-        } else if armed && stick.flare || armed && stick.launch && !launched {
+        } else if armed && stick.flare || hunts && stick.launch && !launched {
             play("mobile_fighters:cannon_empty", 1.0, 1.0);
         }
         if let Some((_, ticks)) = target {
@@ -3868,7 +3888,7 @@ impl JetPart {
 
     /// The land to clear ahead: what is loaded by its own height map, and further out by radar.
     /// Or only that further out, as it is.
-    fn needs(&self, host: &dyn ServerHost, level: LevelRef, at: [f64; 3], yaw: f32, all: bool) -> Vec<(f64, f64)> {
+    fn needs(&self, host: &dyn ServerHost, level: LevelRef, at: [f64; 3], yaw: f32, speed: f64, all: bool) -> Vec<(f64, f64)> {
         let f = rules::forward(yaw, 0.0);
         let aim = [f[0], f[2]];
         let mut columns = Vec::new();
@@ -3894,7 +3914,7 @@ impl JetPart {
             ControlFlow::Continue(())
         });
         if let Some(radar) = self.radar.get_or_init(radar::Radar::start) {
-            let told = radar.sweep(level, at, aim, || level.detached_generator(host));
+            let told = radar.sweep(level, at, aim, radar::look(speed), || level.detached_generator(host));
             needs.extend(told.into_iter().filter(|(d, _)| *d > seen).map(|(d, h)| (d, if all { h + radar::CLEAR_TOLD } else { h })));
         }
         needs
@@ -4010,7 +4030,8 @@ impl JetPart {
     fn meet(&self, host: &mut dyn ServerHost, jet: EntityRef, pilot: Option<EntityRef>, pose: hitbox::Pose, speed: f64) {
         let Some(level) = jet.level(host) else { return };
         let (mut struck, mut shots) = (Vec::new(), Vec::new());
-        let _ = level.visit_entities_in(host, pose.at.map(|v| v - 11.0), pose.at.map(|v| v + 11.0), &mut |e| {
+        let long = pose.craft.frame().long;
+        let _ = level.visit_entities_in(host, pose.at.map(|v| v - long), pose.at.map(|v| v + long), &mut |e| {
             if e == jet || Some(e) == pilot || e.vehicle(host) == Some(jet) {
                 return ControlFlow::Continue(());
             }
@@ -4042,7 +4063,7 @@ impl JetPart {
     /// Out of the cockpit and down beside it, not left standing inside the solid body.
     fn step_down(host: &mut dyn ServerHost, jet: EntityRef, pilot: EntityRef, pose: hitbox::Pose) {
         let Some(level) = jet.level(host) else { return };
-        let near = pilot.position(host).is_some_and(|p| (0..3).all(|i| (p[i] - pose.at[i]).abs() < 12.0));
+        let near = pilot.position(host).is_some_and(|p| (0..3).all(|i| (p[i] - pose.at[i]).abs() < pose.craft.frame().long + 1.0));
         if !near {
             return;
         }
@@ -4192,7 +4213,7 @@ impl JetPart {
         if fast && !radar && let Some(level) = level {
             // Off, the pilot does: only land that nobody can see yet makes way for the jet.
             let along = want[0].hypot(want[2]);
-            let unseen = self.needs(host, level, at, flight.yaw, false);
+            let unseen = self.needs(host, level, at, flight.yaw, flight.speed, false);
             let climb = radar::lift(at[1], along, want[1], unseen.into_iter());
             let lifted = climb > want[1] + 0.5;
             want[1] = climb;
@@ -4205,7 +4226,7 @@ impl JetPart {
             }
         } else if fast && let Some(level) = level {
             let along = flight.speed;
-            let needs = self.needs(host, level, at, flight.yaw, true);
+            let needs = self.needs(host, level, at, flight.yaw, flight.speed, true);
             let mut s = lock(&self.server);
             if let Some(state) = s.jets.get_mut(&jet) {
                 let climb = state.guide.climb(at[1], along, want[1], needs.into_iter(), 1.0);
@@ -4333,7 +4354,7 @@ impl JetPart {
         let along = go[0].hypot(go[2]);
         let nose = rules::forward(yaw, 0.0);
         let way = if along > 0.2 { [go[0] / along, go[2] / along] } else { [nose[0], nose[2]] };
-        let (apart, n) = if along > rules::LOW_SPEED { (16.0, 85) } else { (8.0, 28) };
+        let (apart, n) = if along > rules::LOW_SPEED { (16.0, (radar::look(along) / 16.0) as usize) } else { (8.0, 28) };
         let mut heights = vec![i16::MIN; n];
         let mut columns = Vec::with_capacity(n * 3);
         for i in 0..n {
@@ -4356,7 +4377,7 @@ impl JetPart {
         // Further on than the world is made, the radar's own answers.
         if let Some(radar) = self.radar.get_or_init(radar::Radar::start) {
             let loaded: Vec<_> = heights.iter().map(|h| *h != i16::MIN).collect();
-            for (d, h) in radar.sweep(level, at, way, || level.detached_generator(host)) {
+            for (d, h) in radar.sweep(level, at, way, radar::look(along), || level.detached_generator(host)) {
                 let i = (d / apart).round() as usize;
                 if loaded.get(i) == Some(&false) {
                     heights[i] = heights[i].max(h as i16);
@@ -4624,12 +4645,12 @@ impl EntityPart for JetPart {
         }
         let mut firing = false;
         if let (Some(pilot), Some(stick)) = (pilot, stick)
+            && let Some(gun) = &self.craft.frame().gun
             && stick.fire
             && !(grounded && was_grounded && flight.speed < 0.05)
         {
             firing = true;
             let aim = rules::forward(flight.yaw, flight.pitch);
-            let gun = &self.craft.frame().gun;
             let [ahead, up] = gun.muzzle;
             let from: [f64; 3] = std::array::from_fn(|i| now[i] + aim[i] * ahead + if i == 1 { up } else { 0.0 });
             if age % gun.every == 0 {
@@ -4791,7 +4812,10 @@ impl ClientState {
 
 /// Draws the jet about its own ground point.
 fn draw_jet(draw: &mut dyn BlockEntityDrawContext, now: &Panel, stance: Stance, turn: Turn, age: f32) {
-    let texture = now.craft.frame().texture;
+    let paint = |draw: &mut dyn BlockEntityDrawContext, q: &model::Quad, tint: u32| {
+        let (texture, uv) = now.craft.painted(q.uv);
+        draw.quad(texture, q.corners, uv, tint);
+    };
     let [spin, down] = stance.wheels;
     // All of it about the jet's middle, so that it goes over the top without a jump.
     let [yaw, pitch, roll] = turn.angles(0.0);
@@ -4832,7 +4856,7 @@ fn draw_jet(draw: &mut dyn BlockEntityDrawContext, now: &Panel, stance: Stance, 
             model::Part::Throat => 0x8A4A20,
             _ => q.tint,
         };
-        draw.quad(texture, q.corners, q.uv, tint);
+        paint(draw, q, tint);
     }
     if turned {
         draw.pop();
@@ -4840,12 +4864,12 @@ fn draw_jet(draw: &mut dyn BlockEntityDrawContext, now: &Panel, stance: Stance, 
     draw.unlit(false);
     if down > 0.0 {
         for q in now.craft.gear(spin, down) {
-            draw.quad(texture, q.corners, q.uv, q.tint);
+            paint(draw, &q, q.tint);
         }
     }
     if stance.brakes > 0.0 {
-        for q in su57::brakes(stance.brakes, age) {
-            draw.quad(texture, q.corners, q.uv, q.tint);
+        for q in now.craft.brakes(stance.brakes, age) {
+            paint(draw, &q, q.tint);
         }
     }
     if soft() {
@@ -4854,7 +4878,7 @@ fn draw_jet(draw: &mut dyn BlockEntityDrawContext, now: &Panel, stance: Stance, 
     draw.unlit(true);
     let look = &now.craft.frame().look;
     for q in model::flames(look, now.craft.thrust(stance.swung), now.throttle, now.burner, age) {
-        draw.quad(texture, q.corners, q.uv, q.tint);
+        paint(draw, &q, q.tint);
     }
     draw.unlit(false);
 }

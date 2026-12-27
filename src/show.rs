@@ -92,6 +92,7 @@ struct Wake {
     seen: f64,
     /// As it was in the last frame.
     grounded: bool,
+    burner: bool,
     /// Ticks it has been slower than sound.
     under: f64,
     /// What is left of a round, a puff of spray and one of damage till the next.
@@ -220,7 +221,8 @@ impl Show {
         // A dive pulled out of slows it for a moment, and breaks no barrier after.
         let breaks = speed >= SOUND && wake.under > 12.0;
         wake.under = if speed < SOUND { wake.under + dt } else { 0.0 };
-        (wake.grounded, wake.seen) = (j.grounded, time);
+        let lit = j.burner && !wake.burner;
+        (wake.grounded, wake.burner, wake.seen) = (j.grounded, j.burner, time);
         let pulls = smooth(j.pull.abs().into(), 1.6, 5.5) * smooth(speed, 0.9, 1.8);
         let sonic = (-((speed - SOUND) / 1.5).powi(2)).exp();
         let vapour = if j.gear { 0.0 } else { (pulls.max(sonic * 0.8).max(smooth(speed, 9.0, 26.0) * 0.42)) as f32 };
@@ -256,6 +258,15 @@ impl Show {
             self.rings.push(Ring { at: add(at, j.go, 0.6), u, v, born: time, life: 12.0, size: [3.0, 34.0], tint: [1.0, 1.0, 1.0, 0.7] });
             let flash = Puff { kind: Kind::Glow, at: add(at, j.go, 0.8), go: j.go, drag: 0.0, rise: 0.0, born: time, life: 5.0, size: [12.0, 20.0], tint: [0.9, 0.95, 1.0, 0.75], seed: 0, spin: 0.0 };
             self.puff(flash);
+        }
+        if let Some([r, g, bl]) = j.look().lights.filter(|_| lit) {
+            for t in j.thrust.into_iter().flatten() {
+                let (root, back) = (j.on(t.root), j.way(t.back));
+                for (far, size, life) in [(0.4, 3.4, 9.0), (2.2, 2.8, 7.5), (4.4, 2.0, 6.0)] {
+                    let p = Puff { kind: Kind::Glow, at: add(root, back, far), go: j.go, drag: 0.0, rise: 0.0, born: time, life, size: [size, size * 1.25], tint: [r, g, bl, 1.0], seed: 0, spin: 0.0 };
+                    self.puff(p);
+                }
+            }
         }
         for i in 0..rounds {
             let aim = [self.within(0.006), self.within(0.006), 1.0];
@@ -499,14 +510,14 @@ fn flames(b: &mut Brush, j: &Seen, time: f64) {
     let power = f64::from(j.throttle);
     let burner = if j.burner { 1.0f32 } else { 0.0 };
     let right = j.way([1.0, 0.0, 0.0]);
-    let [broad, flat] = j.look().flame;
+    let ([broad, flat], [far, knots]) = (j.look().flame, j.look().burn);
     let fast = (j.speed() / 20.0).min(1.0);
     let strong = if j.burner { 1.0 } else { 0.22 + 0.45 * j.throttle };
     for (n, t) in j.thrust.into_iter().flatten().enumerate() {
         let seed = j.id.wrapping_mul(2) + n as u32;
         let (x, root, back, up) = (t.root[0], j.on(t.root), j.way(t.back), j.way(t.up));
         let beat = 1.0 + 0.045 * (time * 2.9 + x * 9.0).sin() + 0.035 * (time * 6.7 + x * 3.0).sin();
-        let length = if j.burner { 6.6 + 3.0 * fast } else { 0.7 + 1.9 * power } * beat;
+        let length = if j.burner { (6.6 + 3.0 * fast) * far } else { 0.7 + 1.9 * power } * beat;
         let wide = if j.burner { 0.66 } else { 0.40 } * broad;
         // From behind a flame is a tunnel of light, from the side a tongue.
         let see = unit(sub(root, b.eye), back);
@@ -529,9 +540,11 @@ fn flames(b: &mut Brush, j: &Seen, time: f64) {
         }
         if j.burner {
             // The bright knots in it.
-            for k in 0..5 {
-                let t = 0.07 + 0.125 * f64::from(k);
-                b.dot(Kind::Glow, 1, add(root, back, length * t), 0.42 - 0.05 * f64::from(k), 0.0, [1.0, 0.86, 0.70, 0.75 - 0.13 * k as f32]);
+            let each = 5.0 / knots;
+            for k in 0..knots as u32 {
+                let k = f64::from(k) * each;
+                let t = 0.07 + 0.125 * k;
+                b.dot(Kind::Glow, 1, add(root, back, length * t), (0.42 - 0.05 * k) * broad.max(1.2) / 1.2, 0.0, [1.0, 0.86, 0.70, 0.75 - 0.13 * k as f32]);
             }
         }
         b.dot(Kind::Glow, 1, add(root, back, 0.25), 0.8 + 1.1 * f64::from(burner), 0.0, [1.0, 0.62, 0.26, 0.25 + 0.45 * burner]);
@@ -771,6 +784,22 @@ mod tests {
             s.step(f64::from(n) * 0.5, &[], &[]);
         }
         assert!(s.puffs.is_empty() && s.rings.is_empty() && s.wakes.is_empty());
+    }
+
+    #[test]
+    fn the_sr_71_lights_with_a_green_flash_and_the_others_do_not() {
+        for craft in Craft::ALL {
+            let mut s = Show::default();
+            let mut green = 0;
+            for n in 0..60 {
+                let j = Seen { craft, thrust: craft.thrust([0.0; 3]), burner: n >= 20, ..jet(f64::from(n) * 3.0, 6.0) };
+                s.step(f64::from(n) * 0.5, &[j], &[]);
+                green = green.max(s.puffs.iter().filter(|p| p.kind == Kind::Glow && p.tint[1] > p.tint[0]).count());
+                // Not again while it burns.
+                assert!(n < 45 || s.puffs.iter().all(|p| p.kind != Kind::Glow));
+            }
+            assert_eq!(green > 0, craft == Craft::Blackbird, "{craft:?}: {green}");
+        }
     }
 
     #[test]

@@ -79,7 +79,7 @@ pub const PROBES: [super::hitbox::P; 17] = [
 
 /// Where the drawings of the body are on the sheet. tools/paint_su57.py has the same, and the same
 /// rectangles.
-const PLAN: Plan = Plan { nose: NOSE, texels: 46.0, top: 130.0, bottom: 386.0, left: [516.0, 0.98], right: [618.0, 1.08] };
+const PLAN: Plan = Plan { nose: NOSE, texels: 46.0, top: 130.0, bottom: 386.0, left: [516.0, 0.98], right: [618.0, 1.08], lying: None };
 
 const WINGS: [Patch; 4] =
     [[718.0, 6.0, 866.0, 214.0], [870.0, 6.0, 1018.0, 214.0], [718.0, 220.0, 866.0, 428.0], [870.0, 220.0, 1018.0, 428.0]];

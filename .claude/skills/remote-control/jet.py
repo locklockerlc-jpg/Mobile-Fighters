@@ -34,8 +34,11 @@ JETS = {
     "f22": ("mobile_fighters:fighter", {"slow": 26, "fast": 72, "realistic": 670, "radar": 670}),
     "su57": ("mobile_fighters:su57", {"slow": 25, "fast": 68, "realistic": 593, "radar": 593}),
     "f16": ("mobile_fighters:f16", {"slow": 26, "fast": 70, "realistic": 589, "radar": 589}),
+    "sr71": ("mobile_fighters:sr71", {"slow": 28, "fast": 88, "realistic": 980, "radar": 980}),
 }
 JET, SPEEDS = JETS[os.environ.get("MF_JET", "f22")]
+# For pictures: how much further off a longer jet is seen from, how far ahead its middle is, and its cockpit.
+SIZES = {"mobile_fighters:sr71": (1.6, 2.8, 12.7)}
 RELEASES = "https://github.com/sunrise-org/sunrise/releases/download"
 LINUX = "x86_64-unknown-linux-gnu"
 # Sunrise's own key, as in .github/workflows/check.yml.
@@ -644,6 +647,7 @@ def model(args):
     game, name = Game(), args[0] if args else "model"
     field = Field(game)
     field.jet(z=60, sit=False)
+    more, middle, cockpit = SIZES.get(JET, (1, 0, 4))
     x, z = field.x + 0.5, 61.8
     game.cheat("gamemode spectator")
     game.do("select 9")
@@ -655,11 +659,13 @@ def model(args):
             "front": (0, 1.5, 14), "front-left": (8, 3, 11), "left": (12, 1.5, 0), "back-left": (9, 4, -11),
             "back": (0, 3, -14), "above": (0.1, 14, 0), "below": (4, -7, 5), "nose": (3, 1.5, 11), "cockpit": (2.5, 3, 7),
         }.items():
-            eye = (x + dx, Field.HIGH + 1.7 + dy, z + dz)
+            near = view in ("nose", "cockpit")
+            by, at = (1, z + cockpit - 4) if near else (more, z + middle)
+            eye = (x + dx * by, Field.HIGH + 1.7 + dy * by, at + dz * by)
             if dy < 0:
-                game.cheat(f"fill {field.box(-1, -1, 50, 84)} minecraft:barrier")
+                game.cheat(f"fill {field.box(-1, -1, 40, 84)} minecraft:barrier")
             game.go(eye[0], eye[1] - 1.62, eye[2])
-            game.do(f"look-at {x} {Field.HIGH + 1.7} {z + (4 if view in ('nose', 'cockpit') else 0)}")
+            game.do(f"look-at {x} {Field.HIGH + 1.7} {at + (4 if near else 0)}")
             game.wait(4)
             say(game.shot(f"{name}-{view}"))
     finally:
@@ -732,7 +738,7 @@ def test_brakes(game, field):
 
 
 def test_parachutes(game, field):
-    "the Su-57 brakes with two parachutes, and gets rid of them; the others have none"
+    "the Su-57 and the SR-71 brake with parachutes, and get rid of them; the others have none"
     field.jet()
     pilot = Pilot(game)
     pilot.choose("speed", "fast")
@@ -745,7 +751,7 @@ def test_parachutes(game, field):
     stops = pilot.until(lambda n: n["speed"] < 0.5, 12)
     opened = game.heard("parachute_open") - before
     yield stops is not None, f"stands after {math.dist(a, game.at()[1]):.1f} blocks"
-    yield (opened > 0) == (JET == JETS["su57"][0]), f"parachutes were heard {opened} times"
+    yield (opened > 0) == (JET in (JETS["su57"][0], JETS["sr71"][0])), f"parachutes were heard {opened} times"
 
 
 def test_cobra(game, field):
@@ -1069,7 +1075,7 @@ def helps(_):
     say(__doc__ + "\n")
     for f in (setup, start, board, info, fly, shot, model, test, ctl, log, stop):
         say(f"  {f.__doc__ or HELP}")
-    say("  With --jet su57 or --jet f16, board, model and test take that one instead of the F-22.")
+    say("  With --jet su57, --jet f16 or --jet sr71, board, model and test take that one instead of the F-22.")
 
 
 COMMANDS = {"setup": setup, "start": start, "stop": stop, "board": board, "info": info, "fly": fly, "shot": shot, "model": model, "test": test, "ctl": ctl, "log": log, "help": helps}

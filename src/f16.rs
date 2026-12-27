@@ -74,7 +74,7 @@ pub const PROBES: [super::hitbox::P; 14] = [
 
 /// Where the drawings of the body are on the sheet. tools/paint_f16.py has the same, and the same
 /// rectangles.
-const PLAN: Plan = Plan { nose: NOSE, texels: 72.0, top: 92.0, bottom: 272.0, left: [364.0, 0.92], right: [492.0, 0.80] };
+const PLAN: Plan = Plan { nose: NOSE, texels: 72.0, top: 92.0, bottom: 272.0, left: [364.0, 0.92], right: [492.0, 0.80], lying: None };
 
 const WINGS: [Patch; 4] =
     [[622.0, 6.0, 818.0, 236.0], [822.0, 6.0, 1018.0, 236.0], [622.0, 240.0, 818.0, 470.0], [822.0, 240.0, 1018.0, 470.0]];

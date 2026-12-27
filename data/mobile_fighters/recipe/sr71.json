@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " I ",
+    "IRI",
+    "BEB"
+  ],
+  "key": {
+    "I": "minecraft:iron_block",
+    "R": "minecraft:coal_block",
+    "B": "minecraft:blaze_powder",
+    "E": "minecraft:ender_pearl"
+  },
+  "result": {
+    "id": "mobile_fighters:sr71",
+    "count": 1
+  }
+}

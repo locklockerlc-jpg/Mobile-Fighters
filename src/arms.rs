@@ -38,6 +38,10 @@ pub const FELON: Load =
 pub const FALCON: Load =
     Load { missiles: 8, salvos: 7, sees: 190.0, finds: 0.906, keeps: 0.80, locks: [13, 28], burns: 105, turns: 15.0, power: 8.5, pod: true, laser: None };
 
+/// The SR-71 never carried a weapon: nothing but flares, and the longest look round.
+pub const BLACKBIRD: Load =
+    Load { missiles: 0, salvos: 8, sees: 340.0, finds: 1.0, keeps: 1.0, locks: [1, 1], burns: 0, turns: 0.0, power: 0.0, pod: false, laser: None };
+
 impl Load {
     /// Ticks until something is locked, a jet of kind `on` or anything else.
     pub fn locks(&self, on: Option<Craft>) -> u32 {
@@ -444,7 +448,7 @@ mod tests {
         };
         let still = |_| [10.0, -90.0, 200.0];
         let along = |tick: u32| [10.0 + f64::from(tick.min(30)) * 1.5, -90.0, 200.0];
-        for craft in Craft::ALL {
+        for craft in Craft::ALL.into_iter().filter(|c| c.armed()) {
             for speed in [1.0, 3.4, 12.0] {
                 let hit = ends(craft, speed, still);
                 assert!((0..3).all(|i| (hit[i] - still(0)[i]).abs() < 2.5), "{craft:?} at {speed}: {hit:?}");
@@ -458,7 +462,7 @@ mod tests {
     #[test]
     fn a_hit_is_the_end_of_a_jet_and_a_near_one_is_not() {
         assert!(harm(0.0) > 100.0 && harm(0.8) > 100.0 && (60.0..95.0).contains(&harm(NEAR)) && harm(9.0) > 0.0 && harm(12.0) == 0.0);
-        assert!(Craft::ALL.iter().all(|c| c.frame().load.power > 7.0), "more than a stick of dynamite, and more than before");
+        assert!(Craft::ALL.iter().filter(|c| c.armed()).all(|c| c.frame().load.power > 7.0), "more than a stick of dynamite, and more than before");
     }
 
     #[test]
