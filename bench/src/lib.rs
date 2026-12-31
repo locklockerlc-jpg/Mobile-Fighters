@@ -38,6 +38,8 @@ const EYES: f64 = 1.62;
 const NOTE: f64 = 8.0;
 /// Ticks for the land to be there, before what an earlier game left is taken away.
 const REPAIR: u32 = 60;
+/// Seconds that the player is back where they were, before the results open.
+const HOME: f64 = 1.0;
 
 /// What the client asks of the world.
 enum Task {
@@ -82,8 +84,8 @@ struct State {
     note: Option<(String, f64)>,
     buttons: Vec<(ScreenWidgetId, Tab)>,
     copy: Option<ScreenWidgetId>,
-    /// The screen to open once the run is over.
-    open: bool,
+    /// The screen is to open, once the game has been without any for so long, and since when it has been.
+    open: Option<(f64, f64)>,
 }
 
 struct Shared {
@@ -323,7 +325,7 @@ impl Shared {
         }
         let mut s = lock(&self.state);
         s.past = read_past(host.instance_dir());
-        (s.report, s.tab, s.open) = (Some(report), Tab::Scenes, true);
+        (s.report, s.tab, s.open) = (Some(report), Tab::Scenes, Some((HOME, f64::MAX)));
     }
 
     /// Shows and hides what belongs to the tab.
@@ -607,7 +609,17 @@ impl Hooks for Bench {
         let (to, open) = {
             let mut s = lock(&self.shared.state);
             let to = s.run.as_ref().filter(|r| r.moves()).and_then(|r| r.pose(s.now));
-            (to, std::mem::take(&mut s.open))
+            // On the way back, to the Nether for one, the game closes every screen.
+            let free = host.playing() && s.tasks.is_empty();
+            let now = s.now;
+            let open = s.open.as_mut().is_some_and(|(wait, since)| {
+                *since = if free { since.min(now) } else { f64::MAX };
+                now - *since >= *wait
+            });
+            if open {
+                s.open = None;
+            }
+            (to, open)
         };
         if let (Some(pose), Some(player)) = (to, host.local_player()) {
             // The land is loaded round the player, so they come along with the eye.
@@ -625,8 +637,8 @@ impl Hooks for Bench {
     fn register_client_commands(&self, _: &mut dyn ClientHost, event: &mut RegisterClientCommandsEvent<'_>) {
         let shared = self.shared.clone();
         event.commands.push(Command::new("bench").executes_client(move |_, _| {
-            // The chat closes after this, so the screen is opened a tick later.
-            lock(&shared.state).open = true;
+            // The chat closes after this, so the screen is opened a little later.
+            lock(&shared.state).open = Some((0.0, f64::MAX));
             Some(1)
         }));
     }
