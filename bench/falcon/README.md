@@ -57,7 +57,7 @@ curl -LO https://raw.githubusercontent.com/locklockerlc-jpg/Mobile-Fighters/clau
 sh falcon-phone.sh "New World"
 ```
 
-It installs `adb` and asks for what it needs. Before that, switch on Android's **Developer options** (tap Settings > About phone >
+It installs `adb`, finds the phone, and asks for one thing: the 6 digits of the pairing code. Before that, switch on Android's **Developer options** (tap Settings > About phone >
 Build number seven times), and in them **Wireless debugging**. Keep Settings next to Termux in split screen: Android closes the window
 with the pairing code when you leave it.
 

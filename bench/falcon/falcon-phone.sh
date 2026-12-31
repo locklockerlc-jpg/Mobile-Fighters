@@ -27,51 +27,64 @@ fi
 # The phones that are ready, one a line. A name may have a space in it.
 phones() { "$adb" devices 2>/dev/null | tr -d '\r' | awk -F '\t' '$2 == "device" { print $1 }'; }
 
-# Asks until the answer is of the kind that is wanted: a code of 6 digits, or a port, also with its address before it.
-# "answer" is that, or empty when only Enter was pressed and that is allowed.
-ask() {
-    while :; do
-        printf '%s ' "$2"
-        read -r answer || exit 1
-        answer=$(printf '%s' "$answer" | tr -d ' ')
-        case $1 in code*) ;; *) answer=${answer##*:} ;; esac
-        case $1:$answer in
-            code_or_none: | code*:[0-9][0-9][0-9][0-9][0-9][0-9]) return ;;
-            port:[0-9][0-9][0-9][0-9] | port:[0-9][0-9][0-9][0-9][0-9]) [ "$answer" -gt 65535 ] || return ;;
-        esac
-        if [ "$1" = port ]; then
-            say "  That is not a port. It is the 4 or 5 digits after the \":\", as in 192.168.1.20:PORT"
-        else
-            say "  That is not the code. It is the big number of 6 digits."
-        fi
+# The open ports of this phone. Wireless debugging takes new ones all the time, so nobody has to type them.
+ports() {
+    for part in 0 1 2 3; do
+        bash -c 'for ((p = $1; p < 61000; p += 4)); do : 3<>/dev/tcp/127.0.0.1/$p && echo $p; done 2>/dev/null' _ $((30000 + part)) &
+    done | sort -n
+}
+
+# Tries to get in, which works once the phone is paired.
+enter() {
+    for port in ${1:-$(ports)}; do
+        timeout 10 "$adb" connect "localhost:$port" </dev/null >/dev/null 2>&1
+        sleep "${STEP:-1}"
+        [ -z "$(phones)" ] || return 0
+        "$adb" disconnect "localhost:$port" </dev/null >/dev/null 2>&1
     done
+    return 1
+}
+
+# Pairs with the code in $1. The port may be given in $2.
+pair() {
+    for port in ${2:-$(ports)}; do
+        case $(timeout 10 "$adb" pair "localhost:$port" "$1" </dev/null 2>&1) in *"Successfully paired"*) return 0 ;; esac
+    done
+    return 1
 }
 
 # On the phone itself: Android lets adb in through Wireless debugging.
 connect() {
-    say "" "This phone has to let adb in once:" \
-        "1. Open Settings > Developer options > Wireless debugging and switch it on." \
-        "2. Put Settings and Termux next to each other (split screen)." \
-        "3. Tap \"Pair device with pairing code\". A window opens. Leave it open."
+    say "Looking for Wireless debugging..."
+    enter && return
+    say "" "This phone has to let adb in once:" "" \
+        "1. Open Settings > Developer options > Wireless debugging. Switch it on." "" \
+        "2. Split the screen: open the recent apps, tap the ICON above Settings, choose Split screen, then Termux." \
+        "   Both have to be visible at once. The code dies when Settings is hidden." "" \
+        "3. In Settings tap \"Pair device with pairing code\"."
     while :; do
-        say "" "The window has two numbers: a big code, and under it an address that ends in :PORT"
-        ask code_or_none "The big code of 6 digits (only Enter if you paired before):"
-        [ -n "$answer" ] || break
-        code=$answer
-        ask port "The port, the last digits of the address in the same window:"
-        said=$("$adb" pair "localhost:$answer" "$code" </dev/null 2>&1)
-        case $said in *"Successfully paired"*) say "Paired."; break ;; esac
-        say "It did not pair: $said" "Close the window and tap \"Pair device with pairing code\" again. Both numbers are new each time."
+        say ""
+        printf 'Type the 6 digits it shows: '
+        read -r code port || exit 1
+        case $code in
+            [0-9][0-9][0-9][0-9][0-9][0-9]) ;;
+            *) say "That is not it. The code is the big number with 6 digits."; continue ;;
+        esac
+        say "Pairing..."
+        if pair "$code" "$port"; then break; fi
+        say "" "It did not pair. Was the code still on the screen, next to Termux?" \
+            "Close its window, tap \"Pair device with pairing code\" again, and type the new code." \
+            "If it never works, type the code, a space, and the digits after the : below the code."
     done
+    say "Paired. Connecting..."
     sleep "${STEP:-3}"
-    while [ -z "$(phones)" ]; do
-        say "" "Now close that window. The Wireless debugging page itself shows \"IP address & Port\"." "Its port is another one than before."
-        ask port "The port on that page:"
-        "$adb" connect "localhost:$answer" </dev/null
-        sleep "${STEP:-1}"
-        [ -n "$(phones)" ] || say "It did not connect. Look at the port again. Ctrl+C ends this."
+    port=
+    while [ -z "$(phones)" ] && ! enter "$port"; do
+        say "" "It is paired, but it does not connect yet. Close the window with the code."
+        printf 'Type the digits after the : on the Wireless debugging page (or only Enter to try again): '
+        read -r port || exit 1
+        port=${port##*:}
     done
-    say "Connected." ""
 }
 
 [ -n "$(phones)" ] || { [ -n "${TERMUX_VERSION:-}" ] && [ -t 0 ] && connect; }
@@ -83,6 +96,7 @@ if [ -z "${ANDROID_SERIAL:-}" ]; then
     ANDROID_SERIAL=$(phones | head -n 1)
     export ANDROID_SERIAL
 fi
+say "Connected." ""
 # Termux would be put to sleep behind the game.
 [ -z "${TERMUX_VERSION:-}" ] || termux-wake-lock 2>/dev/null
 
@@ -133,6 +147,7 @@ run() {
         log=$("$adb" logcat -d -T "$start" -s 'falcon:*' </dev/null | tr -d '\r')
         case $log in
             *"worker time (jobs"* | *"no frames were measured"*) break ;;
+            *"cannot open world"*) "$adb" shell am force-stop $app </dev/null; die "There is no world called \"$world\" in Falcon. Run it again with the right name: sh falcon-phone.sh \"Name of the world\"" ;;
             *"crash: "*) say "$name: Falcon crashed." | tee -a "$results"; printf '%s\n' "$log" | tail -30 >> "$results"; return ;;
         esac
     done
