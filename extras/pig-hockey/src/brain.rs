@@ -2,7 +2,7 @@
 //! a way to walk, a way to look, sprint and hit. It has the reach, the speed and the hits of anyone.
 //!
 //! Places are the rink's: it defends +x (red) and shoots at -x (black).
-use crate::rink::GOAL;
+use crate::rink::{GOAL, MOUTH};
 
 pub type P = [f64; 2];
 
@@ -116,7 +116,7 @@ impl Brain {
     /// The player hit the pig, and it flies like this: next time it stands more to that side.
     pub fn saw_a_shot(&mut self, pig: Body) {
         if pig.speed[0] > 0.1 {
-            let z = (pig.at[1] + pig.speed[1] / pig.speed[0] * (GOAL - pig.at[0])).clamp(-11.0, 11.0);
+            let z = (pig.at[1] + pig.speed[1] / pig.speed[0] * (GOAL - pig.at[0])).clamp(-MOUTH, MOUTH);
             self.habit = self.habit * 0.7 + z * 0.3;
         }
     }
@@ -124,8 +124,8 @@ impl Brain {
     /// The place on the player's line that is hardest for them to cover.
     fn aim(&self, pig: P, player: P) -> P {
         let mut best = ([-GOAL - 1.0, 0.0], f64::MIN);
-        for i in -5..=5 {
-            let goal = [-GOAL - 1.0, f64::from(i) * 2.1];
+        for i in -3..=3 {
+            let goal = [-GOAL - 1.0, f64::from(i) * 0.65];
             let way = sub(goal, pig);
             let on = (dot(sub(player, pig), way) / dot(way, way)).clamp(0.0, 1.0);
             let room = len(sub(player, add(pig, way, on)));
@@ -147,10 +147,11 @@ impl Brain {
         // The pig slides on while it walks there.
         let lead = (gap * 2.5).min(14.0);
         let mut soon = add(pig.at, pig.speed, lead * 0.6);
-        soon = [soon[0].clamp(-GOAL, GOAL), soon[1].clamp(-13.0, 13.0)];
+        soon = [soon[0].clamp(-27.0, 27.0), soon[1].clamp(-13.0, 13.0)];
         let way = unit(sub(self.aim(soon, player.at), soon));
         // The place from which a hit sends the pig that way.
         let behind = add(soon, way, -1.9);
+        let behind = [behind[0].clamp(-27.2, 27.2), behind[1].clamp(-14.2, 14.2)];
 
         let coming = pig.speed[0] > 0.12;
         // The player has the pig, not just stands nearer to it.
@@ -162,9 +163,12 @@ impl Brain {
         if guard || (coming && gap > 4.0) {
             // It waits between the pig and its own line, where the shot will come.
             let x = (pig.at[0] + 7.0).clamp(12.0, 22.0);
-            let straight = pig.at[1] * 0.75 + self.habit * 0.25;
+            // On the line from the pig to its goal, and a little to where the shots go.
+            let straight = pig.at[1] * ((GOAL - x) / (GOAL - pig.at[0]).max(1.0)).clamp(0.0, 1.0) + self.habit * 0.4;
             let z = if coming { pig.at[1] + pig.speed[1] / pig.speed[0] * (x - pig.at[0]) } else { straight };
-            to = [x, z.clamp(-11.5, 11.5)];
+            // One that misses the goal is no reason to leave it.
+            let wide = MOUTH + 2.5 + (GOAL - x) * 0.4;
+            to = [x, z.clamp(-wide, wide)];
         } else if me.at[0] < pig.at[0] + 0.8 && gap < 3.5 {
             // On the wrong side of it: around, not through, or it would push it home.
             let past = sub(me.at, pig.at)[1];
@@ -193,7 +197,10 @@ impl Brain {
             // Straight at the goal, or in need anywhere but home.
             let danger = pig.at[0] > 13.0 || theirs < REACH;
             let good = dot(line, way) > 0.86;
-            if good || (danger && line[0] < 0.25) {
+            // Beside its own goal a hit to the middle is an own goal, and so is one back at it.
+            let safe = if pig.at[0] > GOAL - 2.5 { line[0] < -0.35 || line[1] * pig.at[1] > 0.0 } else { line[0] < 0.1 };
+            let stuck = self.rested > 50;
+            if (good || danger || stuck) && safe || (good && pig.at[0] < 0.0) {
                 hit = Some(Target::Pig);
                 let to = if good { way } else { line };
                 let off = (self.chance() * self.level.wobble()).to_radians();
@@ -269,7 +276,7 @@ mod tests {
                     }
                 }
             }
-            if pig.at[0].abs() > GOAL {
+            if crate::rink::goal(pig.at) {
                 goals[usize::from(pig.at[0] > 0.0)] += 1;
                 (me, pig, player) = start();
                 seen = std::collections::VecDeque::from(vec![(pig, player); level.late()]);

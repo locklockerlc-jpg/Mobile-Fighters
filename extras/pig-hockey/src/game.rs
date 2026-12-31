@@ -25,6 +25,10 @@ const SECONDS: u32 = 240;
 /// Blocks set in a tick: a phone goes on running meanwhile.
 const AT_ONCE: usize = 1200;
 const NAME: &str = "PigBot";
+/// What both hit with. Its mark is how it is found again.
+const STICK: &str = "stick[enchantments={knockback:1},custom_name={text:\"KB stick\",italic:false},custom_data={pig_hockey:1b}]";
+/// How high the pig hangs before a face-off: level with the glass, 3.3 over the floor its blocks lie on.
+const HANG: f64 = 2.3;
 const UUID: u128 = 0x7069_675f_686f_636b_6579;
 /// Everything alive or written on the rink carries it, so that nothing is left behind.
 const TAG: &str = "pig_hockey_rink";
@@ -83,7 +87,7 @@ fn note(host: &dyn ServerHost) -> Option<PathBuf> {
 
 enum Now {
     Build { from: usize },
-    /// The pig lies in the middle, and the players wait.
+    /// The pig hangs over the middle, and the players wait.
     FaceOff { left: u32 },
     Play,
     /// A goal, or the end: a moment to look at it.
@@ -311,6 +315,11 @@ fn data(host: &mut dyn ServerHost, entity: EntityRef, tag: &str) -> bool {
     entity.run_command(host, &format!("data merge entity @s {tag}"), PermissionLevel::Gamemasters, true)
 }
 
+fn hold(host: &mut dyn ServerHost, entity: EntityRef) {
+    let line = format!("item replace entity @s weapon.mainhand with {STICK}");
+    entity.run_command(host, &line, PermissionLevel::Gamemasters, true);
+}
+
 fn title(host: &mut dyn ServerHost, me: PlayerRef, big: &str, small: &str, color: &str) {
     run(host, me, "title @s times 0 25 5");
     run(host, me, &format!("title @s subtitle {{\"text\":\"{small}\"}}"));
@@ -345,6 +354,7 @@ impl Match {
                     self.now = Now::Clear { from: next };
                     return true;
                 }
+                self.take_stick(host);
                 self.me.entity().teleport_to(host, self.place.from, Some([self.place.yaw, 0.0]));
                 self.me.set_game_mode(host, self.place.mode);
                 if let Some(note) = note(host) {
@@ -362,6 +372,7 @@ impl Match {
         if mine[0].abs() > 60.0 || mine[1].abs() > 45.0 || at[1] < low - 5.0 {
             self.empty(host);
             run(host, self.me, "scoreboard objectives remove pig_rink");
+            self.take_stick(host);
             self.me.set_game_mode(host, self.place.mode);
             say(host, self.me, "You left the rink. /rink brings you back, /rink stop takes it down.");
             return false;
@@ -382,7 +393,7 @@ impl Match {
         }
         match self.now {
             Now::FaceOff { left } => {
-                pig.teleport_to(host, self.place.spot([0.0, 0.0]), None);
+                pig.teleport_to(host, self.over_middle(), None);
                 let _ = pig.set_delta_movement(host, [0.0; 3]);
                 if left % 20 == 0 && left > 0 {
                     title(host, self.me, &(left / 20).to_string(), "", "yellow");
@@ -440,7 +451,7 @@ impl Match {
             self.face_off(host);
             return;
         }
-        if ball[0].abs() > rink::GOAL {
+        if rink::goal(ball) {
             // Red is the opponent's end.
             let mine = ball[0] > 0.0;
             self.end_shot(ball);
@@ -574,6 +585,15 @@ impl Match {
         }
     }
 
+    fn over_middle(&self) -> [f64; 3] {
+        let [x, y, z] = self.place.spot([0.0, 0.0]);
+        [x, y + HANG, z]
+    }
+
+    fn take_stick(&self, host: &mut dyn ServerHost) {
+        run(host, self.me, "clear @s stick[custom_data~{pig_hockey:1b}]");
+    }
+
     /// The writing: the names on the wall and the score over the middle.
     fn board(&mut self, host: &mut dyn ServerHost) {
         host.commands().run_command(&format!("kill @e[type=text_display,tag={TAG}]"));
@@ -614,10 +634,12 @@ impl Match {
         self.brain = Brain::new(self.skill.unwrap_or(Level::Normal), u64::from(self.ticks) * 977 + 5);
         (self.score, self.ticks, self.hits, self.longest) = ([0; 2], 0, 0, 0.0);
         self.show(host);
+        self.take_stick(host);
+        run(host, self.me, &format!("give @s {STICK}"));
         self.face_off(host);
         match self.skill {
-            Some(level) => say(host, self.me, &format!("You against PigBot ({level:?}). Hit the pig into the RED end!")),
-            None => say(host, self.me, "Just you and the pig. Hit it into the RED end!"),
+            Some(level) => say(host, self.me, &format!("You against PigBot ({level:?}). Hold the KB stick, and hit the pig into the RED notch!")),
+            None => say(host, self.me, "Just you and the pig. Hit it into the RED notch with the KB stick!"),
         }
         say(host, self.me, "/rink easy, normal, hard or solo starts again. /rink stop brings you home.");
     }
@@ -626,7 +648,7 @@ impl Match {
         self.empty_players(host);
         self.me.set_game_mode(host, GameMode::Adventure);
         self.me.entity().teleport_to(host, self.place.spot([-5.0, 0.0]), Some([-90.0, 10.0]));
-        self.pig = self.level.spawn_mob(host, "minecraft:pig", self.place.spot([0.0, 0.0]), SpawnReason::Command);
+        self.pig = self.level.spawn_mob(host, "minecraft:pig", self.over_middle(), SpawnReason::Command);
         if let Some(pig) = self.pig {
             pig.add_tag(host, TAG);
             // A pink one that has grown up, whatever lives in this place.
@@ -660,6 +682,7 @@ impl Match {
             let _ = body.set_custom_name(host, Some(Text::literal(NAME)));
             body.set_custom_name_visible(host, true);
             data(host, body, "{hide_description:1b}");
+            hold(host, body);
         }
         self.body = body;
         if self.hitter.is_none() {
@@ -667,6 +690,7 @@ impl Match {
         }
         if let Some(hitter) = self.hitter {
             hitter.entity().teleport_to(host, [at[0], at[1] - 40.0, at[2]], None);
+            hold(host, hitter.entity());
         }
     }
 

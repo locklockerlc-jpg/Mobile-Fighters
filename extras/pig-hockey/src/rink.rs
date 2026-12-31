@@ -6,8 +6,10 @@
 
 /// Half the ice, to the middle of its last block.
 pub const ICE: [i32; 2] = [22, 12];
-/// Beyond this is a coloured zone, and the pig in it is a goal: black at -x, red at +x.
-pub const GOAL: f64 = 23.5;
+/// A goal is the notch in the middle of each end's coloured zone, 5 wide and 2 deep: beyond this, and
+pub const GOAL: f64 = 25.5;
+/// no further than this to the side. Black at -x, red at +x.
+pub const MOUTH: f64 = 2.5;
 /// The highest block of the stands.
 pub const TOP: i32 = 25;
 /// How far out anything stands.
@@ -53,6 +55,46 @@ fn line(x: i32, z: i32) -> Option<&'static str> {
     }
 }
 
+/// The wall stands here: next to the inside.
+fn walled(x: i32, z: i32) -> bool {
+    !inside(x, z) && (-1..=1).any(|i| (-1..=1).any(|j| inside(x + i, z + j)))
+}
+
+/// A pane that joins those beside it. It is set as it is, so it must know them.
+fn pane(x: i32, z: i32) -> &'static str {
+    match (walled(x + 1, z), walled(x - 1, z), walled(x, z + 1), walled(x, z - 1)) {
+        (true, true, false, false) => "minecraft:glass_pane[east=true,west=true]",
+        (false, false, true, true) => "minecraft:glass_pane[south=true,north=true]",
+        (true, false, true, false) => "minecraft:glass_pane[east=true,south=true]",
+        (true, false, false, true) => "minecraft:glass_pane[east=true,north=true]",
+        (false, true, true, false) => "minecraft:glass_pane[west=true,south=true]",
+        (false, true, false, true) => "minecraft:glass_pane[west=true,north=true]",
+        _ => "minecraft:glass_pane[east=true,west=true,south=true,north=true]",
+    }
+}
+
+/// Every place of the stands, and how far out it is.
+fn around() -> impl Iterator<Item = (i32, i32, i32)> {
+    (-OUT[0]..=OUT[0]).flat_map(|x| (-OUT[1]..=OUT[1]).map(move |z| (x, z))).map(|(x, z)| {
+        let away = |v: i32, half: i32| f64::from((v.abs() - half).max(0));
+        (x, z, away(x, 31).hypot(away(z, 16)).round() as i32)
+    })
+}
+
+/// Where version 1.5 had its stands. A rink of it may still be up, and must go.
+fn old_stands() -> Vec<[i32; 3]> {
+    let mut all = Vec::new();
+    for (x, z, d) in around() {
+        let ys = match d {
+            3..=11 => d - 2..=d - 1,
+            12..=18 => 11 + (d - 12) * 2..=(13 + (d - 12) * 2).min(TOP),
+            _ => continue,
+        };
+        all.extend(ys.map(|y| [x, y, z]));
+    }
+    all
+}
+
 /// Past this a pig is not on the rink any more.
 pub fn out_of_play() -> [f64; 2] {
     [30.5, 15.5]
@@ -80,46 +122,55 @@ pub fn blocks() -> Vec<Block> {
                 continue;
             }
             put(x, 0, z, BRICKS);
-            let beside = (-1..=1).any(|i| (-1..=1).any(|j| inside(x + i, z + j)));
-            if beside {
-                // One side is higher, for the names of its sponsors.
-                let high = z == 15;
-                put(x, 1, z, if high { "minecraft:black_concrete" } else { BRICKS });
-                if high {
-                    put(x, 2, z, "minecraft:black_concrete");
-                }
-                put(x, if high { 3 } else { 2 }, z, "minecraft:glass");
+            if walled(x, z) {
+                // One side is black, for the names of its sponsors. The glass is level all around.
+                let wall = if z == 15 { "minecraft:black_concrete" } else { BRICKS };
+                put(x, 1, z, wall);
+                put(x, 2, z, wall);
+                put(x, 3, z, pane(x, z));
             }
         }
     }
-    for x in [-29, 29] {
-        for z in [-5, 5] {
-            put(x, 3, z, "minecraft:dropper[facing=up]");
+    // Each goal's dispensers, on the glass and a block to its sides, and the wire between them.
+    for x in [-30, 30] {
+        for z in [-4, 4] {
+            put(x, 4, z, "minecraft:dispenser[facing=up]");
+        }
+        put(x, 4, -3, "minecraft:tripwire_hook[facing=south,attached=true]");
+        put(x, 4, 3, "minecraft:tripwire_hook[facing=north,attached=true]");
+        for z in -2..=2 {
+            put(x, 4, z, "minecraft:tripwire[attached=true,north=true,south=true]");
         }
     }
-    // The stands: a bowl around it all.
-    for x in -OUT[0]..=OUT[0] {
-        for z in -OUT[1]..=OUT[1] {
-            let away = |v: i32, half: i32| f64::from((v.abs() - half).max(0));
-            let d = away(x, 31).hypot(away(z, 16)).round() as i32;
-            match d {
-                1..=2 => put(x, 0, z, BRICKS),
-                3..=11 => {
-                    put(x, d - 2, z, if d % 3 == 0 { TILES } else { BRICKS });
-                    put(x, d - 1, z, if d % 3 == 0 { TILES } else { "minecraft:polished_deepslate" });
-                }
-                12..=18 => {
-                    let y = 11 + (d - 12) * 2;
-                    for y in y..=(y + 2).min(TOP) {
-                        put(x, y, z, match y % 4 {
-                            0 => "minecraft:sea_lantern",
-                            1 => "minecraft:black_concrete",
-                            _ => TILES,
-                        });
-                    }
-                }
-                _ => {}
+    // The stands: two decks of seats around it all, with aisles.
+    for (x, z, d) in around() {
+        let (far, side) = (x.abs() - 31, z.abs() - 16);
+        let seat = match (far > side, x > 0, z > 0) {
+            (true, true, _) => "minecraft:deepslate_tile_stairs[facing=east]",
+            (true, false, _) => "minecraft:deepslate_tile_stairs[facing=west]",
+            (_, _, true) => "minecraft:deepslate_tile_stairs[facing=south]",
+            _ => "minecraft:deepslate_tile_stairs[facing=north]",
+        };
+        let aisle = if far > side { z % 12 == 0 } else { x % 12 == 0 };
+        match d {
+            1..=2 => put(x, 0, z, BRICKS),
+            3..=8 | 10..=18 => {
+                let y = if d < 9 { d - 1 } else { d + 2 };
+                // The front of a row: lamps in some, as the real one has.
+                put(x, y - 1, z, if d % 4 == 2 { "minecraft:sea_lantern" } else { TILES });
+                put(x, y, z, if aisle { "minecraft:polished_deepslate_slab" } else { seat });
             }
+            9 => {
+                for y in 7..=11 {
+                    put(x, y, z, if y == 9 { "minecraft:sea_lantern" } else { "minecraft:black_concrete" });
+                }
+            }
+            19 => {
+                for y in 20..=TOP {
+                    put(x, y, z, if y == 23 { "minecraft:sea_lantern" } else { TILES });
+                }
+            }
+            _ => {}
         }
     }
     // The scoreboard that hangs over the middle.
@@ -136,7 +187,14 @@ pub fn blocks() -> Vec<Block> {
             }
         }
     }
+    let new: std::collections::HashSet<_> = all.iter().map(|(at, _)| *at).collect();
+    all.extend(old_stands().into_iter().filter(|at| !new.contains(at)).map(|at| (at, "minecraft:air")));
     all
+}
+
+/// Whether a pig there is a goal.
+pub fn goal(at: [f64; 2]) -> bool {
+    at[0].abs() > GOAL && at[1].abs() < MOUTH
 }
 
 #[cfg(test)]
@@ -154,12 +212,21 @@ mod tests {
             assert!(x.abs() <= OUT[0] && z.abs() <= OUT[1] && (0..=TOP).contains(&y));
         }
         assert!(all.len() < 20_000, "{} blocks", all.len());
-        // 45 by 25 of ice, and both halves the same but for the colours and the circle.
+        // 53 by 27 to the outside of its line, 45 by 25 of bare ice, and both halves the same but for the colours and the circle.
         let bare = (-30..=30).flat_map(|x| (-15..=15).map(move |z| (x, z))).filter(|&(x, z)| {
             at.get(&[x, 0, z]) == Some(&"minecraft:packed_ice") && !at.contains_key(&[x, 1, z])
         });
         assert!(bare.clone().all(|(x, z)| x.abs() <= 22 && z.abs() <= 12));
         assert!(bare.count() > 900);
+        assert_eq!((at[&[26, 1, 13]], at.get(&[27, 1, 13]), at.get(&[26, 1, 14])), ("minecraft:white_carpet", None, None));
+        // The glass is level: the third block over the floor, all the way round.
+        for (at, block) in &all {
+            assert!(!block.contains("glass") || at[1] == 3);
+            assert!(!walled(at[0], at[2]) || at[1] != 3 || block.contains("glass_pane"));
+        }
+        assert_eq!(all.iter().filter(|b| b.1.contains("dispenser")).count(), 4);
+        assert!(all.iter().filter(|b| b.1.contains("stairs")).count() > 2000);
+        assert!(goal([26.0, 0.0]) && goal([-27.0, 2.4]) && !goal([27.0, 5.0]) && !goal([25.0, 0.0]));
         assert_eq!(at[&[0, 1, 0]], "minecraft:white_carpet");
         assert_eq!((at[&[0, 1, -3]], at[&[0, 1, 3]]), ("minecraft:black_carpet", "minecraft:red_carpet"));
         assert_eq!((at[&[-27, 1, 0]], at[&[27, 1, 0]]), ("minecraft:black_carpet", "minecraft:red_carpet"));
@@ -169,7 +236,7 @@ mod tests {
                 assert!(at.contains_key(&[x, 0, z]));
                 let near = (-1..=1).any(|i| (-1..=1).any(|j| inside(x + i, z + j)));
                 if near && !inside(x, z) {
-                    assert!(at.contains_key(&[x, 1, z]) && at.contains_key(&[x, 2, z]), "a hole at {x} {z}");
+                    assert!(at.contains_key(&[x, 1, z]) && at.contains_key(&[x, 2, z]) && at.contains_key(&[x, 3, z]), "a hole at {x} {z}");
                 }
             }
         }
