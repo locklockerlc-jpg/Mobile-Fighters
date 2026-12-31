@@ -7,9 +7,16 @@ Every button is one key. No macros, no auto-click, no aim help.
 
 ## Put it on your phone
 
-1. Open [`pig-hockey.json`](pig-hockey.json) and tap **Download raw file**.
-2. In Starling, open **H > Controls > Control Presets > Import**, and pick the file.
-3. Tap **SPRINT** once, so that it lights up. Opening the chat or a menu turns it off again.
+**The quick way, with no Compile:** [download `pig-hockey.smod`](pig-hockey.smod?raw=true), tap it in your downloads, and
+open it with **Starling**. It says *Touch controls imported*, and you have them.
+
+Doesn't your phone offer Starling? Then open **H > Controls > Control Presets > Import** in the game, and pick the file.
+
+**Or the way you add any mod:** copy the link above, paste it in the search box of **Mods**, and tap **Import .smod**.
+Then **Play**, **Options > Mods > Compile**, and **Restart now**. The controls come on by themselves, once. After that you
+can turn the mod off: the controls stay.
+
+Then tap **SPRINT** once, so that it lights up. Opening the chat or a menu turns it off again.
 
 Is turning too fast or too slow? Change **Touch Look Sensitivity** in the same H menu. To go back to your old
 controls, pick **MCPE (Default)** under **H > Controls**.
@@ -41,6 +48,7 @@ a hit is full.
 
 ## Change it
 
-`python3 make.py` writes the layout and the picture again from the list at its top, and checks that no buttons overlap,
-that nothing sits on the hotbar or the scoreboard, and that one tap is never more than one hit. It follows the rules of
-Starling 0.9.3's importer, but it does not run Starling.
+`python3 make.py` makes the `.smod`, the layout in it and the picture again from the list at its top. It checks that no
+buttons overlap, that nothing sits on the hotbar or the scoreboard, and that one tap is never more than one hit. It follows
+the rules of Starling 0.9.3's importer, but it does not run Starling. After a change, raise `EDITION` in `src/lib.rs`, or
+phones that have the mod keep the layout they got before. `cargo test` tests the mod itself.

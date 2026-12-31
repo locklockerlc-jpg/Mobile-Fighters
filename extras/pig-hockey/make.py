@@ -1,15 +1,19 @@
-"""Makes pig-hockey.json, a touch layout for Starling, and its picture; and checks it.
+"""Makes pig-hockey.smod, touch controls for Starling, with their picture; and checks them.
 
     python3 extras/pig-hockey/make.py
 
-Starling 0.9.3 imports touch layouts of Zalith Launcher 2 (H > Controls > Control Presets > Import), so
-the layout is written as one. The checks go by the rules of Starling's importer and touch controls
-(foreign.rs, custom.rs, android_controls.rs and sprint.rs), written again here in short. They do not run
-Starling itself.
+Starling 0.9.3 imports touch layouts of Zalith Launcher 2, so layout.json is written as one. In the .smod
+it does two jobs. Starling looks for a layout.json in any file it is handed before it looks for a mod, so
+opening the .smod puts the controls on at once. Its Mods page wants a mod, and finds one: src/lib.rs, which
+hands the same layout.json over after Compile.
+
+The checks go by the rules of Starling's importer and touch controls (foreign.rs, custom.rs,
+android_controls.rs and sprint.rs), written again here in short. They do not run Starling itself.
 """
 
 import json
 import uuid
+import zipfile
 from itertools import combinations
 from pathlib import Path
 
@@ -352,11 +356,51 @@ def picture(buttons, to):
     image.resize((1200, 540), Image.LANCZOS).quantize(96).save(to, optimize=True)
 
 
+def icon(to):
+    from PIL import Image, ImageDraw
+
+    n = 512
+    image = Image.new("RGBA", (n, n))
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle((0, 0, n - 1, n - 1), 96, fill=(98, 128, 190))
+    draw.rectangle((0, 244, n, 268), fill=(196, 48, 52))
+    draw.rounded_rectangle((96, 84, 416, 404), 36, fill=(240, 160, 160))
+    for x in (96, 336):
+        draw.rectangle((x, 184, x + 80, 224), fill=(255, 255, 255))
+        draw.rectangle((x + (0 if x == 96 else 40), 184, x + (40 if x == 96 else 80), 224), fill=(24, 22, 26))
+    draw.rounded_rectangle((176, 244, 336, 340), 16, fill=(214, 112, 116))
+    for x in (200, 280):
+        draw.rectangle((x, 276, x + 32, 308), fill=(122, 48, 56))
+    draw.ellipse((146, 416, 366, 484), fill=(24, 22, 26))
+    image.resize((128, 128), Image.LANCZOS).save(to, optimize=True)
+
+
+# --- The .smod ---
+
+INSIDE = ["sunrise-mod.toml", "Cargo.toml", "Cargo.lock", "src/lib.rs", "layout.json", "icon.png"]
+
+
+def pack(to):
+    """The same files always make the same .smod."""
+    with zipfile.ZipFile(to, "w", zipfile.ZIP_DEFLATED) as smod:
+        for name in INSIDE:
+            entry = zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0))
+            entry.compress_type = zipfile.ZIP_DEFLATED
+            entry.external_attr = 0o100644 << 16
+            smod.writestr(entry, (HERE / name).read_bytes())
+    # As Starling opens it: the first bytes, then layout.json at the top
+    assert to.read_bytes()[:4] == b"PK\x03\x04"
+    with zipfile.ZipFile(to) as smod:
+        assert imported(json.loads(smod.read("layout.json"))) == imported(layout())
+
+
 if __name__ == "__main__":
     made = layout()
     buttons = imported(made)
     check_places(buttons)
     check_play(buttons)
-    (HERE / "pig-hockey.json").write_text(json.dumps(made, indent=1) + "\n")
+    (HERE / "layout.json").write_text(json.dumps(made, indent=1) + "\n")
     picture(buttons, HERE / "layout.png")
+    icon(HERE / "icon.png")
+    pack(HERE / "pig-hockey.smod")
     print(f"{len(buttons)} buttons, all checks passed")
