@@ -16,7 +16,8 @@ Doesn't your phone offer Starling? Then open **H > Controls > Control Presets > 
 Then **Play**, **Options > Mods > Compile**, and **Restart now**. The controls come on by themselves, once. If you turn
 the mod off later, the controls stay.
 
-Then tap **SPRINT** once, so that it lights up. Opening the chat or a menu turns it off again.
+Then tap **SPRINT** once, so that it lights up. Opening the chat or a menu turns the button off again,
+but with the mod installed you keep sprinting.
 
 Is turning too fast or too slow? Change **Touch Look Sensitivity** in the same H menu. To go back to your old
 controls, pick **MCPE (Default)** under **H > Controls**.
@@ -63,6 +64,18 @@ To practise, run circles around a pig in a world of your own and keep the crossh
 
 The double hit goes by Java's usual rule that a stronger hit still counts just after a weaker one. A server with its own
 knockback can differ.
+
+## Know what your next hit does
+
+With the mod installed (the second way above), you see this under your crosshair:
+
+- **The bar** fills after each hit. Yellow is still filling, **green is full**.
+- **FAR** or **SOFT**: whether a full hit would send the pig far. **SOFT** means turn on **SPRINT**, or **W-TAP** first.
+
+**Smart SPRINT** keeps you sprinting after you open the chat or a menu. Starling still draws the **SPRINT** button unlit
+then, so trust the **FAR** light. To stop sprinting, tap **SPRINT** twice.
+
+All three are on at first. Turn each one off in **Options > Mods > Pig Hockey > Config**. They need the mod to stay on.
 
 ## Auto W-tap
 

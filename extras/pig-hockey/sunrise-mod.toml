@@ -1,7 +1,7 @@
 id = "pig_hockey"
 name = "Pig Hockey"
-version = "1.3.0"
-description = "Touch controls for pig hockey on a phone: W-TAP, HIT, SPRINT and JUMP under your thumbs. One key a button, no auto-click, no aim help. Auto W-tap is a setting, off at first: a macro, only for servers whose owner allows it."
+version = "1.4.0"
+description = "Touch controls for pig hockey on a phone: W-TAP, HIT, SPRINT and JUMP under your thumbs. Shows when a hit is full and will go far. One key a button, no auto-click, no aim help. Auto W-tap is a setting, off at first: a macro, only for servers whose owner allows it."
 authors = ["looblca"]
 license = "MIT"
 license_url = "https://github.com/locklockerlc-jpg/Mobile-Fighters/blob/main/LICENSE"

@@ -1,4 +1,10 @@
 {
+  "pig_hockey.smart_sprint": "Smart SPRINT",
+  "pig_hockey.smart_sprint.tooltip": "Keeps you sprinting after you open the chat or a menu. For phones. To stop, tap SPRINT twice.",
+  "pig_hockey.power_bar": "Power bar",
+  "pig_hockey.power_bar.tooltip": "A bar under the crosshair. It is green when your hit is full.",
+  "pig_hockey.sprint_light": "Sprint light",
+  "pig_hockey.sprint_light.tooltip": "Under the crosshair: FAR when a full hit would be a sprinting one, SOFT when you have to sprint or W-tap first.",
   "pig_hockey.auto_w_tap": "Auto W-tap",
   "pig_hockey.auto_w_tap.tooltip": "W-taps for you after each hit while SPRINT is on. This is a macro: use it only where the server's owner allows it."
 }
