@@ -77,6 +77,25 @@ then, so trust the **FAR** light. To stop sprinting, tap **SPRINT** twice.
 
 All three are on at first. Turn each one off in **Options > Mods > Pig Hockey > Config**. They need the mod to stay on.
 
+## Practise: the rink
+
+With the mod installed, open a world of your own and type **`/rink`** in the chat. It builds the rink high above you and
+starts a match against **PigBot**. You shoot at the **red** end, and it shoots at the **black** one. The pig anywhere in
+the coloured zone is a goal. A match lasts 240 seconds.
+
+| Type | You get |
+|---|---|
+| `/rink easy`, `/rink normal`, `/rink hard` | A match. `/rink` alone is normal |
+| `/rink solo` | Just you and the pig |
+| `/rink stop` | The rink goes, and you are back where you were |
+
+PigBot plays by a player's rules: the same reach, speed and hits, and it sees you a moment late. It aims where you are not,
+steps into the way of your shots, remembers the side you like, and hits you off the pig.
+
+The floor is measured from a picture of the real rink, block for block. The far wall too. The near wall, the stands and
+the board are only like it. You can't die there, and it doesn't touch your items. The rink needs open sky 262 blocks up,
+in the Overworld. On someone else's server there is no `/rink`.
+
 ## Auto W-tap
 
 A setting of the mod, **off** until you turn it on: **Options > Mods > Pig Hockey > Config > Auto W-tap**. After each hit

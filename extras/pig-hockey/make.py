@@ -394,7 +394,7 @@ def icon(to):
 
 # --- The .smod ---
 
-INSIDE = ["sunrise-mod.toml", "Cargo.toml", "Cargo.lock", "src/lib.rs", "layout.json", "icon.png",
+INSIDE = ["sunrise-mod.toml", "Cargo.toml", "Cargo.lock", "src/lib.rs", "src/brain.rs", "src/game.rs", "src/rink.rs", "layout.json", "icon.png",
           "assets/pig_hockey/lang/en_us.json"]
 
 

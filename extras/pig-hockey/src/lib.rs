@@ -12,11 +12,18 @@
 //!   allows it.
 //!
 //! It never aims and never hits.
+//!
+//! And `/rink` builds the practice rink in a world of the player's own, with an opponent: see `game`.
+//! It is the server's half, so on someone else's server there is no such command.
+mod brain;
+mod game;
+mod rink;
+
 use mod_api::{
-    self, ClientAttackTargetEvent, ClientHost, ClientPlayerLoggingOutEvent, ClientSetupContext,
+    self, AttackEntityEvent, ClientAttackTargetEvent, ClientHost, ClientPlayerLoggingOutEvent, ClientSetupContext,
     ClientSetupEvent, ClientTickPostEvent, DrawContext, Flow, GuiLayerPlacement, Hooks, HudMode,
-    MovementInputUpdateEvent, RegisterGuiLayersEvent, Registrar, RegistrationContext,
-    ScreenOpening, ScreenOpeningEvent, SettingKey, SettingSpec,
+    LevelTickPreEvent, HostSide, MovementInputUpdateEvent, RegisterCommandsEvent, RegisterGuiLayersEvent, Registrar, RegistrationContext,
+    ScreenOpening, ScreenOpeningEvent, ServerHost, ServerStoppedEvent, SettingKey, SettingSpec,
 };
 use std::{
     fs, io,
@@ -123,7 +130,7 @@ impl Sprint {
 }
 
 #[derive(Default)]
-struct Mod(Arc<State>);
+struct Mod(Arc<State>, Arc<game::Rink>);
 
 /// Starling names its own folder here. A PC has none, and no touch controls either.
 fn starling() -> Option<std::ffi::OsString> {
@@ -210,6 +217,25 @@ impl Hooks for Mod {
         if runs != Some(true) {
             self.0.spent.store(false, Relaxed);
         }
+    }
+
+    fn register_commands(&self, _: &mut dyn ServerHost, event: &mut RegisterCommandsEvent<'_>) {
+        game::commands(&self.1, event);
+    }
+
+    fn level_tick_pre(&self, side: HostSide, event: &mut LevelTickPreEvent) {
+        if let HostSide::Server(host) = side {
+            self.1.tick(host, event.level);
+        }
+    }
+
+    fn attack_entity(&self, host: &mut dyn ServerHost, event: &mut AttackEntityEvent<'_>) -> Flow {
+        self.1.hit(host, event.entity);
+        Flow::Continue
+    }
+
+    fn server_stopped(&self, _: &mut dyn ServerHost, _: &mut ServerStoppedEvent) {
+        self.1.forget();
     }
 
     fn movement_input_update(&self, game: &dyn ClientHost, event: &mut MovementInputUpdateEvent<'_>) {
