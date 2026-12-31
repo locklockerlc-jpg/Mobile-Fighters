@@ -1,0 +1,15 @@
+id = "starling_bench"
+name = "Starling Bench"
+version = "1.0.0"
+description = "Benchmarks Starling on your phone, and Sunrise on a PC: frame rate and its lows, mobs, particles, block changes, rain at night, new terrain, the world's ticks, processor, memory, storage and heat."
+authors = ["looblca"]
+license = "MIT"
+license_url = "https://github.com/locklockerlc-jpg/Mobile-Fighters/blob/main/LICENSE"
+homepage = "https://github.com/locklockerlc-jpg/Mobile-Fighters"
+issues = "https://github.com/locklockerlc-jpg/Mobile-Fighters/issues"
+credits = "Fan-made. Not connected to the makers of Starling or Sunrise."
+side = "both"
+
+[native]
+game = "26.3"
+sunrise = "814d486a73389a36d02a4e5b1e04e43edd13a439"
