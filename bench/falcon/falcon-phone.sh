@@ -13,16 +13,58 @@ app=xyz.literaluu.falcon
 files=/sdcard/Android/data/$app/files
 adb=${ADB:-adb}
 
-say() { printf '%s\n' "$*"; }
+say() { printf '%s\n' "$@"; }
 die() { say "$*" >&2; exit 1; }
 
 case $world in *"'"* | *'\'*) die "Give the world a name without ' and \\ first." ;; esac
 case $seconds in '' | *[!0-9]* | 0*) die "The seconds have to be a whole number." ;; esac
-command -v "$adb" >/dev/null || die "adb is missing. In Termux: pkg install android-tools"
+if ! command -v "$adb" >/dev/null; then
+    [ -n "${TERMUX_VERSION:-}" ] || die "adb is missing. It is in Android's platform-tools."
+    say "Installing adb first."
+    pkg install -y android-tools || die "adb could not be installed. Try: pkg upgrade"
+fi
 
-phones=$("$adb" devices | awk 'NR > 1 && $2 == "device"' | wc -l)
-[ "$phones" -ge 1 ] || die "No phone is connected. README.md says how to connect it, also from Termux."
-[ "$phones" -eq 1 ] || [ -n "${ANDROID_SERIAL:-}" ] || die "More than one phone is connected. Say which: ANDROID_SERIAL=... sh falcon-phone.sh (adb devices lists them)"
+# The phones that are ready, one a line. A name may have a space in it.
+phones() { "$adb" devices 2>/dev/null | tr -d '\r' | awk -F '\t' '$2 == "device" { print $1 }'; }
+
+ask() {
+    printf '%s ' "$1"
+    read -r answer || exit 1
+    answer=$(printf '%s' "$answer" | tr -d ' ')
+}
+
+# On the phone itself: Android lets adb in through Wireless debugging.
+connect() {
+    say "" "This phone has to let adb in once:" \
+        "1. Open Settings > Developer options > Wireless debugging and switch it on." \
+        "2. Put Settings and Termux next to each other (split screen)." \
+        "3. Tap \"Pair device with pairing code\". Leave that window open." ""
+    ask "Port in that window, after the colon (only Enter if you paired before):"
+    if [ -n "$answer" ]; then
+        port=${answer##*:}
+        ask "The code of 6 digits:"
+        "$adb" pair "localhost:$port" "$answer" </dev/null
+        sleep "${STEP:-3}"
+        [ -z "$(phones)" ] || return
+    fi
+    say "" "Close that window. The Wireless debugging page has another port, under \"IP address & Port\"."
+    ask "That port:"
+    "$adb" connect "localhost:${answer##*:}" </dev/null
+    sleep "${STEP:-1}"
+}
+
+[ -n "$(phones)" ] || { [ -n "${TERMUX_VERSION:-}" ] && [ -t 0 ] && connect; }
+[ -n "$(phones)" ] || die "No phone is connected. README.md says how to connect it, also from Termux."
+if [ -z "${ANDROID_SERIAL:-}" ]; then
+    # The same phone can be there twice, by its address and by its name.
+    same=$(phones | while read -r one; do "$adb" -s "$one" shell getprop ro.serialno </dev/null; done | sort -u | wc -l)
+    [ "$same" -eq 1 ] || die "More than one phone is connected. Say which: ANDROID_SERIAL=... sh falcon-phone.sh (adb devices lists them)"
+    ANDROID_SERIAL=$(phones | head -n 1)
+    export ANDROID_SERIAL
+fi
+# Termux would be put to sleep behind the game.
+[ -z "${TERMUX_VERSION:-}" ] || termux-wake-lock 2>/dev/null
+
 "$adb" shell pm path $app </dev/null | grep -q package: || die "Falcon ($app) is not on this phone."
 
 results=falcon-phone-$(date +%Y%m%d-%H%M%S).txt

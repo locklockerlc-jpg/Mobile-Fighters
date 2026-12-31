@@ -50,13 +50,16 @@ It needs Falcon 1.5.2 or newer, signed in, with a world made in it.
 sh falcon-phone.sh "New World"
 ```
 
-**On the phone alone**, with [Termux](https://github.com/termux/termux-app):
+**On the phone alone** (Android 11 or newer, on Wi-Fi), in [Termux](https://github.com/termux/termux-app):
 
-1. `pkg install android-tools`
-2. Android's Settings > Developer options > **Wireless debugging** > on > **Pair device with pairing code**.
-   Keep that window next to Termux (split screen) and write `adb pair localhost:PORT CODE` with its numbers.
-3. `adb connect localhost:PORT` with the port that Wireless debugging itself shows (it is another one).
-4. `termux-wake-lock`, then `sh falcon-phone.sh "New World"`
+```
+curl -LO https://raw.githubusercontent.com/locklockerlc-jpg/Mobile-Fighters/claude/admiring-edison-bigxo1/bench/falcon/falcon-phone.sh
+sh falcon-phone.sh "New World"
+```
+
+It installs `adb` and asks for what it needs. Before that, switch on Android's **Developer options** (tap Settings > About phone >
+Build number seven times), and in them **Wireless debugging**. Keep Settings next to Termux in split screen: Android closes the window
+with the pairing code when you leave it.
 
 It starts Falcon three times: standing, walking and flying for 40 seconds each. Press **Play** each time. It prints FPS, the worst 1%, the slowest frame,
 the milliseconds of the processor and of the graphics chip, memory, and the battery's heat. Nothing in the world is saved.
