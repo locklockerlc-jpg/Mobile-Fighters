@@ -27,8 +27,10 @@ const AT_ONCE: usize = 1200;
 const NAME: &str = "PigBot";
 /// What both hit with. Its mark is how it is found again.
 const STICK: &str = "stick[enchantments={knockback:1},custom_name={text:\"KB stick\",italic:false},custom_data={pig_hockey:1b}]";
-/// How high the pig hangs before a face-off: level with the glass, 3.3 over the floor its blocks lie on.
+/// How high the pig floats: level with the glass, 3.3 over the floor its blocks lie on.
 const HANG: f64 = 2.3;
+/// How much of its speed a thing on packed ice keeps in a tick, beyond what one in the air keeps.
+const ICE_SLIP: f64 = 0.98;
 const UUID: u128 = 0x7069_675f_686f_636b_6579;
 /// Everything alive or written on the rink carries it, so that nothing is left behind.
 const TAG: &str = "pig_hockey_rink";
@@ -87,7 +89,7 @@ fn note(host: &dyn ServerHost) -> Option<PathBuf> {
 
 enum Now {
     Build { from: usize },
-    /// The pig hangs over the middle, and the players wait.
+    /// The pig waits over the middle, and the players wait.
     FaceOff { left: u32 },
     Play,
     /// A goal, or the end: a moment to look at it.
@@ -391,6 +393,7 @@ impl Match {
         if let Some(living) = host.living(pig) {
             living.set_health(host, 10.0);
         }
+        self.float(host, pig);
         match self.now {
             Now::FaceOff { left } => {
                 pig.teleport_to(host, self.over_middle(), None);
@@ -585,6 +588,17 @@ impl Match {
         }
     }
 
+    /// It neither sinks nor rises, and slides as if it lay on the ice: that brakes it a little more
+    /// than the air does.
+    fn float(&self, host: &mut dyn ServerHost, pig: EntityRef) {
+        let (Some([x, y, z]), Some([a, _, c])) = (pig.position(host), pig.delta_movement(host)) else { return };
+        let high = self.over_middle()[1];
+        if (y - high).abs() > 0.01 {
+            pig.teleport_to(host, [x, high, z], None);
+        }
+        let _ = pig.set_delta_movement(host, [a * ICE_SLIP, 0.0, c * ICE_SLIP]);
+    }
+
     fn over_middle(&self) -> [f64; 3] {
         let [x, y, z] = self.place.spot([0.0, 0.0]);
         [x, y + HANG, z]
@@ -605,9 +619,9 @@ impl Match {
             ));
         };
         // On the near wall one looks at them from the ice: they face -z.
-        write([15.0, 1.3, 12.45], 180.0, 5.0, "ad", "NELLS DINER", "gold");
-        write([-1.0, 1.3, 12.45], 180.0, 5.0, "ad", "PIG HOCKEY", "light_purple");
-        write([-16.0, 1.3, 12.45], 180.0, 5.0, "ad", "PABLOS FISH", "white");
+        write([15.0, 3.6, 14.45], 180.0, 5.0, "ad", "NELLS DINER", "gold");
+        write([-1.0, 3.6, 14.45], 180.0, 5.0, "ad", "PIG HOCKEY", "light_purple");
+        write([-16.0, 3.6, 14.45], 180.0, 5.0, "ad", "PABLOS FISH", "white");
         write([0.0, 15.0, 3.55], 0.0, 9.0, "pig_hockey_score", "0 : 0", "red");
         write([0.0, 15.0, -3.55], 180.0, 9.0, "pig_hockey_score", "0 : 0", "red");
         run(host, self.me, "scoreboard objectives remove pig_rink");
@@ -638,8 +652,8 @@ impl Match {
         run(host, self.me, &format!("give @s {STICK}"));
         self.face_off(host);
         match self.skill {
-            Some(level) => say(host, self.me, &format!("You against PigBot ({level:?}). Hold the KB stick, and hit the pig into the RED notch!")),
-            None => say(host, self.me, "Just you and the pig. Hit it into the RED notch with the KB stick!"),
+            Some(level) => say(host, self.me, &format!("You against PigBot ({level:?}). Hold the KB stick, and hit the pig into the RED goal!")),
+            None => say(host, self.me, "Just you and the pig. Hit it into the RED goal with the KB stick!"),
         }
         say(host, self.me, "/rink easy, normal, hard or solo starts again. /rink stop brings you home.");
     }
@@ -651,8 +665,9 @@ impl Match {
         self.pig = self.level.spawn_mob(host, "minecraft:pig", self.over_middle(), SpawnReason::Command);
         if let Some(pig) = self.pig {
             pig.add_tag(host, TAG);
-            // A pink one that has grown up, whatever lives in this place.
-            data(host, pig, "{variant:\"minecraft:temperate\",Age:0,PersistenceRequired:1b}");
+            pig.set_no_gravity(host, true);
+            // A pink one that has grown up, whatever lives in this place. Only hits move it.
+            data(host, pig, "{variant:\"minecraft:temperate\",Age:0,PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0}]}");
         }
         if self.skill.is_some() {
             self.arrive(host);

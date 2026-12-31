@@ -2,7 +2,7 @@
 //! a way to walk, a way to look, sprint and hit. It has the reach, the speed and the hits of anyone.
 //!
 //! Places are the rink's: it defends +x (red) and shoots at -x (black).
-use crate::rink::{GOAL, MOUTH};
+use crate::rink::{GLASS, GOAL, MOUTH, WALL};
 
 pub type P = [f64; 2];
 
@@ -147,11 +147,11 @@ impl Brain {
         // The pig slides on while it walks there.
         let lead = (gap * 2.5).min(14.0);
         let mut soon = add(pig.at, pig.speed, lead * 0.6);
-        soon = [soon[0].clamp(-27.0, 27.0), soon[1].clamp(-11.0, 11.0)];
+        soon = [soon[0].clamp(-GOAL, GOAL), soon[1].clamp(-GLASS[1], GLASS[1])];
         let way = unit(sub(self.aim(soon, player.at), soon));
         // The place from which a hit sends the pig that way.
         let behind = add(soon, way, -1.9);
-        let behind = [behind[0].clamp(-27.2, 27.2), behind[1].clamp(-12.2, 12.2)];
+        let behind = [behind[0].clamp(-WALL[0], WALL[0]), behind[1].clamp(-WALL[1], WALL[1])];
 
         let coming = pig.speed[0] > 0.12;
         // The player has the pig, not just stands nearer to it.
@@ -266,10 +266,13 @@ mod tests {
             if let Some(push) = them(t, player, pig) {
                 player.speed = add(player.speed, push, 0.029);
             }
-            for b in [&mut me, &mut pig, &mut player] {
+            // The glass stops the pig, but for the goals. It does not stop the players.
+            let mouth = pig.at[1].abs() < MOUTH;
+            let glass = if mouth { [27.5, if pig.at[0].abs() > GLASS[0] { MOUTH } else { GLASS[1] }] } else { GLASS };
+            for (b, walls) in [(&mut me, WALL), (&mut pig, glass), (&mut player, WALL)] {
                 b.at = add(b.at, b.speed, 1.0);
                 b.speed = [b.speed[0] * 0.892, b.speed[1] * 0.892];
-                for (i, wall) in [27.0, 12.0].into_iter().enumerate() {
+                for (i, wall) in walls.into_iter().enumerate() {
                     if b.at[i].abs() > wall {
                         b.at[i] = b.at[i].clamp(-wall, wall);
                         b.speed[i] = 0.0;

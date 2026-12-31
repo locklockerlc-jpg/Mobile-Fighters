@@ -81,8 +81,9 @@ All three are on at first. Turn each one off in **Options > Mods > Pig Hockey > 
 
 With the mod installed, open a world of your own and type **`/rink`** in the chat. It builds the rink high above you and
 starts a match against **PigBot**. You shoot at the **red** end, and it shoots at the **black** one. A goal is
-only the notch in the middle of the coloured zone, between the two dispensers. The pig hangs level with the glass until
-**GO!** You both get a **KB stick**, Knockback I: hold it to hit. A match lasts 240 seconds.
+only the notch in the middle of the coloured zone, between the two dispensers: the pig must touch the wire. The pig
+floats level with the glass all the time and slides as on ice, and only hits move it. You run below the glass, the pig
+stops at it. You both get a **KB stick**, Knockback I: hold it to hit. A match lasts 240 seconds.
 
 | Type | You get |
 |---|---|

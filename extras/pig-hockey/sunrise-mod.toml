@@ -1,6 +1,6 @@
 id = "pig_hockey"
 name = "Pig Hockey"
-version = "1.6.1"
+version = "1.6.2"
 description = "Touch controls for pig hockey on a phone: W-TAP, HIT, SPRINT and JUMP under your thumbs. /rink builds a practice rink with an opponent. Shows when a hit is full and will go far. One key a button, no auto-click, no aim help. Auto W-tap is a setting, off at first: a macro, only for servers whose owner allows it."
 authors = ["looblca"]
 license = "MIT"
