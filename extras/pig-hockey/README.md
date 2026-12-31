@@ -93,8 +93,8 @@ only the notch in the middle of the coloured zone, between the two dispensers. T
 PigBot plays by a player's rules: the same reach, speed and hits, and it sees you a moment late. It aims where you are not,
 steps into the way of your shots, remembers the side you like, and hits you off the pig.
 
-The floor is measured from a picture of the real rink, block for block: 57 long from notch to notch, 27 wide with its
-lines. The stands and the board are only like it. You can't die there, and your items stay yours: only the KB stick goes
+The floor is measured from a picture of the real rink: 57 long from notch to notch. It is 23 wide, as its owner says,
+both with the white lines. The stands and the board are only like it. You can't die there, and your items stay yours: only the KB stick goes
 again. The rink needs open sky 262 blocks up, in the Overworld. On someone else's server there is no `/rink`.
 
 ## Auto W-tap

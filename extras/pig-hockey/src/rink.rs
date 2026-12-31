@@ -1,30 +1,33 @@
 //! The rink, block for block where the pictures of the real one show it: the floor was measured from
-//! above (its centre circle is nine blocks wide), the walls from the same picture's camera. The stands
+//! above (its centre circle is nine blocks wide), the walls from the same picture's camera. Only its
+//! width is what its owner says, 23 with the lines. The stands
 //! are in its style, and not measured.
 //!
 //! Places are from the middle of the ice: `x` along the rink, `z` across, `y` 0 is the ice itself.
 
 /// Half the ice, to the middle of its last block.
-pub const ICE: [i32; 2] = [22, 12];
+pub const ICE: [i32; 2] = [22, 10];
+/// The same across in versions 1.5 and 1.6. A rink of theirs may still be up, and must go.
+const OLD: i32 = 12;
 /// A goal is the notch in the middle of each end's coloured zone, 5 wide and 2 deep: beyond this, and
 pub const GOAL: f64 = 25.5;
 /// no further than this to the side. Black at -x, red at +x.
 pub const MOUTH: f64 = 2.5;
 /// The highest block of the stands.
 pub const TOP: i32 = 25;
-/// How far out anything stands.
+/// How far out anything stands, an old one too.
 pub const OUT: [i32; 2] = [50, 35];
 
 pub type Block = ([i32; 3], &'static str);
 
 /// Whether a player's feet can be here: the ice, its lines, and the bricks up to the wall.
-pub fn inside(x: i32, z: i32) -> bool {
+fn inside(w: i32, x: i32, z: i32) -> bool {
     let (x, z) = (x.abs(), z.abs());
-    (x <= 27 && z <= 14) || (x <= 29 && z <= 4)
+    (x <= 27 && z <= w + 2) || (x <= 29 && z <= 4)
 }
 
 /// The carpet that marks a place on the floor.
-fn line(x: i32, z: i32) -> Option<&'static str> {
+fn line(w: i32, x: i32, z: i32) -> Option<&'static str> {
     const WHITE: Option<&str> = Some("minecraft:white_carpet");
     const BLACK: Option<&str> = Some("minecraft:black_carpet");
     const RED: Option<&str> = Some("minecraft:red_carpet");
@@ -48,21 +51,25 @@ fn line(x: i32, z: i32) -> Option<&'static str> {
     }
     let zone = if x < 0 { BLACK } else { RED };
     match (far, side) {
-        (0, 5..=12) | (7 | 19, 10..=12) | (13, 11..=12) | (23, 0..=12) => WHITE,
-        (24..=25, 0..=12) | (26..=27, 0..=2) => zone,
-        (0..=26, 13) | (26, 3..=12) | (27..=28, 3) | (28, 0..=2) => WHITE,
+        _ if side == w + 1 && far <= 26 => WHITE,
+        _ if side > w => None,
+        (0 | 23, _) => WHITE,
+        (7 | 19, _) if side > w - 3 => WHITE,
+        (13, _) if side > w - 2 => WHITE,
+        (24..=25, _) | (26..=27, 0..=2) => zone,
+        (26, _) | (27..=28, 3) | (28, 0..=2) => WHITE,
         _ => None,
     }
 }
 
 /// The wall stands here: next to the inside.
-fn walled(x: i32, z: i32) -> bool {
-    !inside(x, z) && (-1..=1).any(|i| (-1..=1).any(|j| inside(x + i, z + j)))
+fn walled(w: i32, x: i32, z: i32) -> bool {
+    !inside(w, x, z) && (-1..=1).any(|i| (-1..=1).any(|j| inside(w, x + i, z + j)))
 }
 
 /// A pane that joins those beside it. It is set as it is, so it must know them.
-fn pane(x: i32, z: i32) -> &'static str {
-    match (walled(x + 1, z), walled(x - 1, z), walled(x, z + 1), walled(x, z - 1)) {
+fn pane(w: i32, x: i32, z: i32) -> &'static str {
+    match (walled(w, x + 1, z), walled(w, x - 1, z), walled(w, x, z + 1), walled(w, x, z - 1)) {
         (true, true, false, false) => "minecraft:glass_pane[east=true,west=true]",
         (false, false, true, true) => "minecraft:glass_pane[south=true,north=true]",
         (true, false, true, false) => "minecraft:glass_pane[east=true,south=true]",
@@ -74,17 +81,17 @@ fn pane(x: i32, z: i32) -> &'static str {
 }
 
 /// Every place of the stands, and how far out it is.
-fn around() -> impl Iterator<Item = (i32, i32, i32)> {
-    (-OUT[0]..=OUT[0]).flat_map(|x| (-OUT[1]..=OUT[1]).map(move |z| (x, z))).map(|(x, z)| {
+fn around(w: i32) -> impl Iterator<Item = (i32, i32, i32)> {
+    (-OUT[0]..=OUT[0]).flat_map(|x| (-OUT[1]..=OUT[1]).map(move |z| (x, z))).map(move |(x, z)| {
         let away = |v: i32, half: i32| f64::from((v.abs() - half).max(0));
-        (x, z, away(x, 31).hypot(away(z, 16)).round() as i32)
+        (x, z, away(x, 31).hypot(away(z, w + 4)).round() as i32)
     })
 }
 
 /// Where version 1.5 had its stands. A rink of it may still be up, and must go.
 fn old_stands() -> Vec<[i32; 3]> {
     let mut all = Vec::new();
-    for (x, z, d) in around() {
+    for (x, z, d) in around(OLD) {
         let ys = match d {
             3..=11 => d - 2..=d - 1,
             12..=18 => 11 + (d - 12) * 2..=(13 + (d - 12) * 2).min(TOP),
@@ -97,20 +104,20 @@ fn old_stands() -> Vec<[i32; 3]> {
 
 /// Past this a pig is not on the rink any more.
 pub fn out_of_play() -> [f64; 2] {
-    [30.5, 15.5]
+    [30.5, f64::from(ICE[1]) + 3.5]
 }
 
-/// Everything the rink is made of.
-pub fn blocks() -> Vec<Block> {
+/// The rink with this much ice to each side.
+fn rink(w: i32) -> Vec<Block> {
     let mut all = Vec::new();
     let mut put = |x: i32, y: i32, z: i32, block| all.push(([x, y, z], block));
     const BRICKS: &str = "minecraft:deepslate_bricks";
     const TILES: &str = "minecraft:deepslate_tiles";
     for x in -31..=31_i32 {
-        for z in -16..=16_i32 {
-            if inside(x, z) {
-                let mark = line(x, z);
-                let ice = mark.is_some() || (x.abs() <= ICE[0] && z.abs() <= ICE[1]);
+        for z in -w - 4..=w + 4 {
+            if inside(w, x, z) {
+                let mark = line(w, x, z);
+                let ice = mark.is_some() || (x.abs() <= ICE[0] && z.abs() <= w);
                 put(x, 0, z, if ice { "minecraft:packed_ice" } else { TILES });
                 if let Some(mark) = mark {
                     put(x, 1, z, mark);
@@ -122,12 +129,12 @@ pub fn blocks() -> Vec<Block> {
                 continue;
             }
             put(x, 0, z, BRICKS);
-            if walled(x, z) {
+            if walled(w, x, z) {
                 // One side is black, for the names of its sponsors. The glass is level all around.
-                let wall = if z == 15 { "minecraft:black_concrete" } else { BRICKS };
+                let wall = if z == w + 3 { "minecraft:black_concrete" } else { BRICKS };
                 put(x, 1, z, wall);
                 put(x, 2, z, wall);
-                put(x, 3, z, pane(x, z));
+                put(x, 3, z, pane(w, x, z));
             }
         }
     }
@@ -143,8 +150,8 @@ pub fn blocks() -> Vec<Block> {
         }
     }
     // The stands: two decks of seats around it all, with aisles.
-    for (x, z, d) in around() {
-        let (far, side) = (x.abs() - 31, z.abs() - 16);
+    for (x, z, d) in around(w) {
+        let (far, side) = (x.abs() - 31, z.abs() - w - 4);
         let seat = match (far > side, x > 0, z > 0) {
             (true, true, _) => "minecraft:deepslate_tile_stairs[facing=east]",
             (true, false, _) => "minecraft:deepslate_tile_stairs[facing=west]",
@@ -187,8 +194,15 @@ pub fn blocks() -> Vec<Block> {
             }
         }
     }
+    all
+}
+
+/// Everything the rink is made of, and air where only an older one has something.
+pub fn blocks() -> Vec<Block> {
+    let mut all = rink(ICE[1]);
     let new: std::collections::HashSet<_> = all.iter().map(|(at, _)| *at).collect();
-    all.extend(old_stands().into_iter().filter(|at| !new.contains(at)).map(|at| (at, "minecraft:air")));
+    let old: std::collections::BTreeSet<_> = rink(OLD).into_iter().map(|(at, _)| at).chain(old_stands()).collect();
+    all.extend(old.into_iter().filter(|at| !new.contains(at)).map(|at| (at, "minecraft:air")));
     all
 }
 
@@ -211,18 +225,20 @@ mod tests {
             let [x, y, z] = *place;
             assert!(x.abs() <= OUT[0] && z.abs() <= OUT[1] && (0..=TOP).contains(&y));
         }
-        assert!(all.len() < 20_000, "{} blocks", all.len());
-        // 53 by 27 to the outside of its line, 45 by 25 of bare ice, and both halves the same but for the colours and the circle.
+        at.retain(|_, block| *block != "minecraft:air");
+        assert!(all.len() < 40_000, "{} blocks", all.len());
+        // 57 by 23 to the outside of its line, 45 by 21 of bare ice, and both halves the same but for the colours and the circle.
         let bare = (-30..=30).flat_map(|x| (-15..=15).map(move |z| (x, z))).filter(|&(x, z)| {
             at.get(&[x, 0, z]) == Some(&"minecraft:packed_ice") && !at.contains_key(&[x, 1, z])
         });
-        assert!(bare.clone().all(|(x, z)| x.abs() <= 22 && z.abs() <= 12));
-        assert!(bare.count() > 900);
-        assert_eq!((at[&[26, 1, 13]], at.get(&[27, 1, 13]), at.get(&[26, 1, 14])), ("minecraft:white_carpet", None, None));
+        assert!(bare.clone().all(|(x, z)| x.abs() <= 22 && z.abs() <= 10));
+        assert!(bare.count() > 750);
+        assert_eq!((at[&[26, 1, 11]], at.get(&[27, 1, 11]), at.get(&[26, 1, 12])), ("minecraft:white_carpet", None, None));
+        assert_eq!((at[&[28, 1, 0]], at.get(&[29, 1, 0])), ("minecraft:white_carpet", None));
         // The glass is level: the third block over the floor, all the way round.
         for (at, block) in &all {
             assert!(!block.contains("glass") || at[1] == 3);
-            assert!(!walled(at[0], at[2]) || at[1] != 3 || block.contains("glass_pane"));
+            assert!(!walled(ICE[1], at[0], at[2]) || at[1] != 3 || block.contains("glass_pane"));
         }
         assert_eq!(all.iter().filter(|b| b.1.contains("dispenser")).count(), 4);
         assert!(all.iter().filter(|b| b.1.contains("stairs")).count() > 2000);
@@ -232,10 +248,10 @@ mod tests {
         assert_eq!((at[&[-27, 1, 0]], at[&[27, 1, 0]]), ("minecraft:black_carpet", "minecraft:red_carpet"));
         // No way out: every place next to the inside has a floor, and is inside or a wall of two.
         for x in -31..=31 {
-            for z in -16..=16 {
+            for z in -14..=14 {
                 assert!(at.contains_key(&[x, 0, z]));
-                let near = (-1..=1).any(|i| (-1..=1).any(|j| inside(x + i, z + j)));
-                if near && !inside(x, z) {
+                let near = (-1..=1).any(|i| (-1..=1).any(|j| inside(ICE[1], x + i, z + j)));
+                if near && !inside(ICE[1], x, z) {
                     assert!(at.contains_key(&[x, 1, z]) && at.contains_key(&[x, 2, z]) && at.contains_key(&[x, 3, z]), "a hole at {x} {z}");
                 }
             }

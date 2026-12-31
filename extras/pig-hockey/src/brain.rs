@@ -147,11 +147,11 @@ impl Brain {
         // The pig slides on while it walks there.
         let lead = (gap * 2.5).min(14.0);
         let mut soon = add(pig.at, pig.speed, lead * 0.6);
-        soon = [soon[0].clamp(-27.0, 27.0), soon[1].clamp(-13.0, 13.0)];
+        soon = [soon[0].clamp(-27.0, 27.0), soon[1].clamp(-11.0, 11.0)];
         let way = unit(sub(self.aim(soon, player.at), soon));
         // The place from which a hit sends the pig that way.
         let behind = add(soon, way, -1.9);
-        let behind = [behind[0].clamp(-27.2, 27.2), behind[1].clamp(-14.2, 14.2)];
+        let behind = [behind[0].clamp(-27.2, 27.2), behind[1].clamp(-12.2, 12.2)];
 
         let coming = pig.speed[0] > 0.12;
         // The player has the pig, not just stands nearer to it.
@@ -175,7 +175,7 @@ impl Brain {
             if past.abs() > 0.4 {
                 self.side = past.signum();
             }
-            if pig.at[1].abs() > 10.5 {
+            if pig.at[1].abs() > 8.5 {
                 self.side = -pig.at[1].signum();
             }
             to = [pig.at[0] + 2.2, pig.at[1] + self.side * 2.3];
@@ -269,7 +269,7 @@ mod tests {
             for b in [&mut me, &mut pig, &mut player] {
                 b.at = add(b.at, b.speed, 1.0);
                 b.speed = [b.speed[0] * 0.892, b.speed[1] * 0.892];
-                for (i, wall) in [27.0, 14.0].into_iter().enumerate() {
+                for (i, wall) in [27.0, 12.0].into_iter().enumerate() {
                     if b.at[i].abs() > wall {
                         b.at[i] = b.at[i].clamp(-wall, wall);
                         b.speed[i] = 0.0;
