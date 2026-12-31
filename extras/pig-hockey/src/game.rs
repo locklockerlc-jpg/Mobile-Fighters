@@ -619,9 +619,9 @@ impl Match {
             ));
         };
         // On the near wall one looks at them from the ice: they face -z.
-        write([15.0, 3.6, 14.45], 180.0, 5.0, "ad", "NELLS DINER", "gold");
-        write([-1.0, 3.6, 14.45], 180.0, 5.0, "ad", "PIG HOCKEY", "light_purple");
-        write([-16.0, 3.6, 14.45], 180.0, 5.0, "ad", "PABLOS FISH", "white");
+        write([15.0, 3.6, 16.45], 180.0, 5.0, "ad", "NELLS DINER", "gold");
+        write([-1.0, 3.6, 16.45], 180.0, 5.0, "ad", "PIG HOCKEY", "light_purple");
+        write([-16.0, 3.6, 16.45], 180.0, 5.0, "ad", "PABLOS FISH", "white");
         write([0.0, 15.0, 3.55], 0.0, 9.0, "pig_hockey_score", "0 : 0", "red");
         write([0.0, 15.0, -3.55], 180.0, 9.0, "pig_hockey_score", "0 : 0", "red");
         run(host, self.me, "scoreboard objectives remove pig_rink");

@@ -175,7 +175,7 @@ impl Brain {
             if past.abs() > 0.4 {
                 self.side = past.signum();
             }
-            if pig.at[1].abs() > 8.5 {
+            if pig.at[1].abs() > GLASS[1] - 2.0 {
                 self.side = -pig.at[1].signum();
             }
             to = [pig.at[0] + 2.2, pig.at[1] + self.side * 2.3];

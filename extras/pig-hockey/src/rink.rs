@@ -1,6 +1,6 @@
 //! The rink, block for block where the pictures of the real one show it: the floor was measured from
-//! above (its centre circle is nine blocks wide), the walls from the same picture's camera. Only its
-//! width is what its owner says, 23 with the lines. The stands
+//! above (its centre circle is nine blocks wide), the walls from the same picture's camera. It is
+//! 57 by 27 with the lines. The stands
 //! are in its style, and not measured.
 //!
 //! Places are from the middle of the ice: `x` along the rink, `z` across, `y` 0 is the ice itself.
@@ -8,7 +8,7 @@
 use std::collections::{BTreeSet, HashSet};
 
 /// Half the ice, to the middle of its last block.
-pub const ICE: [i32; 2] = [22, 10];
+pub const ICE: [i32; 2] = [22, 12];
 /// A goal is the notch in the middle of each end, 5 wide and 2 deep: black at -x, red at +x. The wire
 /// hangs in its second row, and this is where the middle of a pig is that touches it.
 pub const GOAL: f64 = 26.05;
@@ -21,7 +21,7 @@ pub const WALL: [f64; 2] = [30.2, ICE[1] as f64 + 4.2];
 /// The highest block of the stands.
 pub const TOP: i32 = 28;
 /// How far out anything stands, an old one too.
-pub const OUT: [i32; 2] = [50, 35];
+pub const OUT: [i32; 2] = [50, 36];
 
 pub type Block = ([i32; 3], &'static str);
 
@@ -96,7 +96,7 @@ fn around(wall: [i32; 2]) -> impl Iterator<Item = (i32, i32, i32)> {
     })
 }
 
-/// Where versions 1.5 to 1.6.1 had their blocks. A rink of theirs may still be up, and must go.
+/// Where versions 1.5 to 1.6.2 had their blocks. A rink of theirs may still be up, and must go.
 fn old() -> BTreeSet<[i32; 3]> {
     let mut all = BTreeSet::new();
     // Half their ice across, and whether they had the first kind of stands.
@@ -116,6 +116,19 @@ fn old() -> BTreeSet<[i32; 3]> {
             };
             all.extend(ys.map(|y| [x, y, z]));
         }
+    }
+    // 1.6.2 was as now, but four blocks less wide.
+    for (x, z, d) in around([31, 15]) {
+        let ys = match d {
+            0 => 0..=7,
+            1..=2 => 4..=4,
+            3..=8 => d + 1..=d + 2,
+            9 => 10..=14,
+            10..=18 => d + 4..=d + 5,
+            19 => 23..=28,
+            _ => continue,
+        };
+        all.extend(ys.map(|y| [x, y, z]));
     }
     all
 }
@@ -237,18 +250,18 @@ mod tests {
             assert!(x.abs() <= OUT[0] && z.abs() <= OUT[1] && (0..=TOP).contains(&y));
         }
         at.retain(|_, block| *block != "minecraft:air");
-        assert!(all.len() < 50_000, "{} blocks", all.len());
-        // 57 by 23 to the outside of its line, 45 by 21 of bare ice, and both halves the same but for the colours and the circle.
+        assert!(all.len() < 70_000, "{} blocks", all.len());
+        // 57 by 27 to the outside of its line, 45 by 25 of bare ice, and both halves the same but for the colours and the circle.
         let bare = (-30..=30).flat_map(|x| (-15..=15).map(move |z| (x, z))).filter(|&(x, z)| {
             at.get(&[x, 0, z]) == Some(&"minecraft:packed_ice") && !at.contains_key(&[x, 1, z])
         });
-        assert!(bare.clone().all(|(x, z)| x.abs() <= 22 && z.abs() <= 10));
-        assert!(bare.count() > 750);
-        assert_eq!((at[&[26, 1, 11]], at.get(&[27, 1, 11]), at.get(&[26, 1, 12])), ("minecraft:white_carpet", None, None));
+        assert!(bare.clone().all(|(x, z)| x.abs() <= 22 && z.abs() <= 12));
+        assert!(bare.count() > 900);
+        assert_eq!((at[&[26, 1, 13]], at.get(&[27, 1, 13]), at.get(&[26, 1, 14])), ("minecraft:white_carpet", None, None));
         assert_eq!((at[&[28, 1, 0]], at.get(&[29, 1, 0])), ("minecraft:white_carpet", None));
         // The glass is level, over the line and nothing else, with two blocks of room below it.
         for x in -30..=30 {
-            for z in -14..=14 {
+            for z in -16..=16 {
                 let pane = at.get(&[x, 3, z]).is_some_and(|b| b.contains("glass_pane"));
                 assert_eq!(pane, glass(x, z));
                 assert!(!pane || at[&[x, 1, z]] == "minecraft:white_carpet" && !at.contains_key(&[x, 2, z]));
@@ -265,7 +278,7 @@ mod tests {
         assert_eq!((at[&[-27, 1, 0]], at[&[27, 1, 0]]), ("minecraft:black_carpet", "minecraft:red_carpet"));
         // No way out: every place next to the inside has a floor, and is inside or a wall.
         for x in -31..=31_i32 {
-            for z in -15..=15 {
+            for z in -17..=17 {
                 assert!(at.contains_key(&[x, 0, z]));
                 assert!(inside(x, z) || (1..=5).all(|y| at.contains_key(&[x, y, z])), "a hole at {x} {z}");
             }
