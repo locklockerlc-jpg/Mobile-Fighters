@@ -43,7 +43,7 @@ BUTTONS = [
     ("HIT", LMB, 0.915, 0.230, 0.200, 0.200, RED, 0.55, False, False),
     # Small ones, out of the way. The top row stays in one half: a camera cutout moves the halves apart
     ("USE", RMB, 0.735, 0.920, 0.100, 0.100, GREY, 0.60, True, False),
-    ("SNEAK", key("LEFT_SHIFT"), 0.805, 0.920, 0.100, 0.100, GREY, 0.60, False, False),
+    ("SNEAK", key("LEFT_SHIFT"), 0.812, 0.920, 0.100, 0.140, GREY, 0.60, False, False),
     ("MENU", key("ESCAPE"), 0.535, 0.055, 0.075, 0.1125, GREY, 0.60, False, False),
     ("CHAT", key("T"), 0.605, 0.055, 0.075, 0.1125, GREY, 0.60, False, False),
     ("INV", key("E"), 0.675, 0.055, 0.075, 0.1125, GREY, 0.60, False, False),
@@ -67,7 +67,8 @@ def place(x, y, w, h):
     }
 
 
-def layout():
+def layout(auto=False):
+    """`auto`: each HIT taps S too, which is a macro. Only for a server whose owner allows it."""
     styles, buttons = {}, []
     for i, (label, (kind, code), x, y, h, w, colours, opacity, look, stays) in enumerate(BUTTONS):
         style = f"{colours[0]:08X}-{opacity}-{'round' if w == h else 'bar'}"
@@ -98,7 +99,7 @@ def layout():
             "darkStyle": look_of,
         }
         buttons.append({
-            "text": {"default": label, "matchQueue": []},
+            "text": {"default": "AUTO" if auto and label == "HIT" else label, "matchQueue": []},
             "uuid": ident(f"button {i}"),
             "position": place(x, y, w, h),
             "buttonSize": {
@@ -113,7 +114,9 @@ def layout():
             "buttonStyle": ident(style),
             "textAlignment": "Center",
             "visibilityType": "in_game",
-            "clickEvents": [{"type": kind, "key": code}],
+            "clickEvents": [{"type": kind, "key": code}]
+            # After the hit: the hit still counts as a sprinting one
+            + ([{"type": "key", "key": "GLFW_KEY_S"}] if auto and label == "HIT" else []),
             "isSwipple": False,
             "isPenetrable": look,
             "isToggleable": stays,
@@ -121,11 +124,11 @@ def layout():
     x, y, size = STICK
     return {
         "info": {
-            "name": {"default": "Pig Hockey", "matchQueue": []},
+            "name": {"default": "Pig Hockey Auto" if auto else "Pig Hockey", "matchQueue": []},
             "author": {"default": "looblca", "matchQueue": []},
-            "description": {"default": "One key a button, no macros", "matchQueue": []},
-            "versionCode": 2,
-            "versionName": "1.1",
+            "description": {"default": "HIT also W-taps. Only where the server owner allows it" if auto else "One key a button, no macros", "matchQueue": []},
+            "versionCode": 3,
+            "versionName": "1.2",
         },
         "layers": [{
             "name": "Rink",
@@ -163,7 +166,7 @@ TOKENS = {
 }
 
 
-def imported(made):
+def imported(made, auto=False):
     """The buttons as Starling keeps them: a centre, a size and two ratios (`Widget::button`)."""
     out = []
     aspect = WIDE / HIGH
@@ -176,10 +179,12 @@ def imported(made):
         size = (fw * aspect * fh) ** 0.5
         ratios = fw * aspect / size, fh / size
         assert 0.045 <= size <= 0.45 and all(0.4 <= r <= 3.2 for r in ratios), "Starling would resize it"
-        assert len(b["clickEvents"]) == 1, "one key a button"
+        keys = [TOKENS[e["key"]] for e in b["clickEvents"]]
+        hits = keys[0] == "key.mouse.left"
+        assert keys[1:] == (["key.keyboard.s"] if auto and hits else []), "one key a button"
         out.append({
             "label": b["text"]["default"],
-            "token": TOKENS[b["clickEvents"][0]["key"]],
+            "token": keys[0],
             "centre": (x / WIDE + fw / 2, y / HIGH + fh / 2),
             "size": (size * ratios[0], size * ratios[1]),
             "stays": b["isToggleable"],
@@ -411,6 +416,17 @@ def pack(to):
         assert imported(json.loads(smod.read("layout.json"))) == imported(layout())
 
 
+def pack_auto(to):
+    """Only the layout, no mod: it is opened, not compiled."""
+    made = layout(auto=True)
+    check_places(imported(made, auto=True))
+    entry = zipfile.ZipInfo("layout.json", (2026, 1, 1, 0, 0, 0))
+    entry.compress_type = zipfile.ZIP_DEFLATED
+    entry.external_attr = 0o100644 << 16
+    with zipfile.ZipFile(to, "w") as smod:
+        smod.writestr(entry, json.dumps(made, indent=1) + "\n")
+
+
 if __name__ == "__main__":
     made = layout()
     buttons = imported(made)
@@ -421,4 +437,5 @@ if __name__ == "__main__":
     picture(buttons, HERE / "layout.png")
     icon(HERE / "icon.png")
     pack(HERE / "pig-hockey.smod")
+    pack_auto(HERE / "pig-hockey-auto.smod")
     print(f"{len(buttons)} buttons, all checks passed")

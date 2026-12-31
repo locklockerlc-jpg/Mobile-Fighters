@@ -6,7 +6,7 @@ use std::{fs, io, path::Path};
 
 const LAYOUT: &str = include_str!("../layout.json");
 /// Goes up when the layout changes, so that a new one is handed over too.
-const EDITION: &str = "2";
+const EDITION: &str = "3";
 
 #[derive(Default)]
 struct Mod;

@@ -64,6 +64,13 @@ To practise, run circles around a pig in a world of your own and keep the crossh
 The double hit goes by Java's usual rule that a stronger hit still counts just after a weaker one. A server with its own
 knockback can differ.
 
+## The auto layout
+
+[`pig-hockey-auto.smod`](pig-hockey-auto.smod?raw=true) is a layout of its own. Its **AUTO** buttons hit and tap S at once,
+so every hit is a far one. **That is a macro.** Use it only where the owner of the server allows it: others may ban you.
+Open it with Starling, like the first file. It can't be pasted as a link in **Mods**. Tap **AUTO**, don't hold it: you
+walk back as long as you hold. To dribble, turn **SPRINT** off.
+
 ## Make it smooth
 
 The layout has only 12 buttons and no shadows. What slows a phone down is the picture: turn shader packs off, then lower

@@ -12,8 +12,8 @@
    "default": "One key a button, no macros",
    "matchQueue": []
   },
-  "versionCode": 2,
-  "versionName": "1.1"
+  "versionCode": 3,
+  "versionName": "1.2"
  },
  "layers": [
   {
@@ -253,19 +253,19 @@
      },
      "uuid": "8cfff8d1-927b-51c3-81cc-1b8a6e01e0ff",
      "position": {
-      "x": 8194,
+      "x": 8330,
       "y": 9667
      },
      "buttonSize": {
       "type": "percentage",
       "widthDp": 50.0,
       "heightDp": 50.0,
-      "widthPercentage": 1000,
+      "widthPercentage": 1400,
       "heightPercentage": 1000,
       "widthReference": "screen_height",
       "heightReference": "screen_height"
      },
-     "buttonStyle": "81d97f02-acab-5636-80c8-c03b0c85afef",
+     "buttonStyle": "5d321361-ba32-5b6f-9817-3d95bd6dcbe5",
      "textAlignment": "Center",
      "visibilityType": "in_game",
      "clickEvents": [
