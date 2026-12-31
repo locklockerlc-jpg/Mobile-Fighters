@@ -1,0 +1,1 @@
+{"id":"bench","name":"Falcon Bench","version":"1.0.0","author":"looblca","description":"Benchmarks Falcon. Press F9 in a world of your own, or write /bench:run.","api_version":2,"permissions":["hud","keys","world","chat","events","storage","commands","particles","player"],"depends":[]}

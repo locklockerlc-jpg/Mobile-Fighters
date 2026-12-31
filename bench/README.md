@@ -1,6 +1,7 @@
 # Starling Bench
 
 Benchmarks **Starling** on your phone. It also runs in Sunrise on a PC, so the two can be compared.
+For the **Falcon** client there is [Falcon Bench](falcon/), which flies the same flights.
 
 ## Install on your phone
 

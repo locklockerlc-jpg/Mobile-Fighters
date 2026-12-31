@@ -1,0 +1,17 @@
+[package]
+name = "falcon-bench"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+panic = "abort"
+lto = true
+opt-level = 3
+strip = true
+
+[workspace]
