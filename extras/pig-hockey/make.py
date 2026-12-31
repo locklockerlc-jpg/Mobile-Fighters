@@ -37,9 +37,10 @@ BUTTONS = [
     ("W-TAP", key("S"), 0.703, 0.730, 0.190, 0.190, BLUE, 0.80, True, False),
     ("JUMP", key("SPACE"), 0.935, 0.885, 0.180, 0.180, GREY, 0.75, True, False),
     ("SPRINT", key("LEFT_CONTROL"), 0.945, 0.600, 0.130, 0.130, GOLD, 0.80, False, True),
-    # The same two again for index fingers, fainter
-    ("W-TAP", key("S"), 0.080, 0.230, 0.200, 0.200, BLUE, 0.55, True, False),
-    ("HIT", LMB, 0.915, 0.230, 0.200, 0.200, RED, 0.55, True, False),
+    # The same two again for index fingers, fainter. These don't turn the view: Starling gives a button
+    # that does no dead zone, so every tap would push the aim off
+    ("W-TAP", key("S"), 0.080, 0.230, 0.200, 0.200, BLUE, 0.55, False, False),
+    ("HIT", LMB, 0.915, 0.230, 0.200, 0.200, RED, 0.55, False, False),
     # Small ones, out of the way. The top row stays in one half: a camera cutout moves the halves apart
     ("USE", RMB, 0.735, 0.920, 0.100, 0.100, GREY, 0.60, True, False),
     ("SNEAK", key("LEFT_SHIFT"), 0.805, 0.920, 0.100, 0.100, GREY, 0.60, False, False),
@@ -50,6 +51,7 @@ BUTTONS = [
 ]
 # Small on purpose: the thumb has only a few millimetres to go to let go of forward and push again.
 STICK = (0.140, 0.700, 0.260)
+AIM = (0.48, 0.15, 0.64, 0.82)  # left free, for the thumb that aims
 
 
 def ident(name):
@@ -122,8 +124,8 @@ def layout():
             "name": {"default": "Pig Hockey", "matchQueue": []},
             "author": {"default": "looblca", "matchQueue": []},
             "description": {"default": "One key a button, no macros", "matchQueue": []},
-            "versionCode": 1,
-            "versionName": "1.0",
+            "versionCode": 2,
+            "versionName": "1.1",
         },
         "layers": [{
             "name": "Rink",
@@ -181,6 +183,7 @@ def imported(made):
             "centre": (x / WIDE + fw / 2, y / HIGH + fh / 2),
             "size": (size * ratios[0], size * ratios[1]),
             "stays": b["isToggleable"],
+            "turns": b["isPenetrable"],
         })
     return out
 
@@ -209,7 +212,7 @@ def check_places(buttons):
         rects = [(b["label"], rect(b, aspect)) for b in buttons]
         for label, r in rects:
             assert min(r) >= 0 and max(r) <= 1, f"{label} leaves the screen on {name}"
-            for thing, taken in (("H menu", hub), ("hotbar", hotbar), ("scoreboard", score)):
+            for thing, taken in (("H menu", hub), ("hotbar", hotbar), ("scoreboard", score), ("room to aim", AIM)):
                 assert apart(r, taken), f"{label} covers the {thing} on {name}"
         for left, right in ((0, 0), (0.05, 0), (0, 0.05), (0.05, 0.05)):
             rects = [(b["label"], beside_cutout(b, aspect, left, right)) for b in buttons]
@@ -217,6 +220,19 @@ def check_places(buttons):
                 assert min(r) >= 0 and max(r) <= 1, f"{label} leaves the screen on {name}"
             for (one, a), (two, b) in combinations(rects, 2):
                 assert apart(a, b), f"{one} and {two} overlap on {name}, cutout {left} {right}"
+
+
+def turned(button, drift):
+    """The view's turn, in degrees, when a finger slips by `drift` of the screen's width during a tap, with
+    the sensitivities as they come (`camera_delta_with_mouse`; a button's finger has no dead zone)."""
+    return drift * 180 * 1.75 if button["turns"] else 0.0
+
+
+def check_aim(buttons):
+    hit, _, _, _, left_wtap, right_hit = buttons[:6]
+    for b in (left_wtap, right_hit):
+        assert turned(b, 0.01) == 0, f"a tap on the index finger's {b['label']} moves the aim"
+    assert turned(hit, 0.01) > 3, "the thumb aims on from HIT"
 
 
 class Phone:
@@ -351,6 +367,7 @@ def picture(buttons, to):
         draw.rounded_rectangle(box, corner, fill=rgba(fill), outline=rgba(edge), width=6)
         words(((box[0] + box[2]) / 2, (box[1] + box[3]) / 2), b["label"],
               min(58, round((box[2] - box[0]) / max(len(b["label"]), 3) * 1.05)))
+    words(((AIM[0] + AIM[2]) / 2 * w + 30, 0.64 * h), "aim here", 34, (255, 255, 255, 190))
     words((0.08 * w, 0.365 * h), "left index", 30, (190, 220, 255, 255))
     words((0.915 * w, 0.365 * h), "right index", 30, (255, 200, 200, 255))
     image.resize((1200, 540), Image.LANCZOS).quantize(96).save(to, optimize=True)
@@ -399,6 +416,7 @@ if __name__ == "__main__":
     buttons = imported(made)
     check_places(buttons)
     check_play(buttons)
+    check_aim(buttons)
     (HERE / "layout.json").write_text(json.dumps(made, indent=1) + "\n")
     picture(buttons, HERE / "layout.png")
     icon(HERE / "icon.png")

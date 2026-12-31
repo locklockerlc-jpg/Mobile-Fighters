@@ -34,8 +34,32 @@ controls, pick **MCPE (Default)** under **H > Controls**.
   you stop running forward for a moment, all your next hits are soft.
 - **W-TAP presses S,** the walk-back key, so keep it short. A flick of the stick back to its middle does the same.
 - **Aim while you hit:** slide your thumb on **HIT**, **W-TAP** or **JUMP** and the view turns with it.
-- **Two thumbs are enough.** With more fingers, use the faint **W-TAP** and **HIT** at the top, and your right thumb
-  never has to leave the aim. Two fingers on both HIT buttons at once count as one hit.
+- **Two thumbs are enough.** With more fingers, use the faint **W-TAP** and **HIT** at the top: they leave
+  your aim alone, and your right thumb never has to leave it. Two fingers on both HIT buttons at once count as one hit.
+
+## Aiming at players
+
+Fair aim is your own aim, so nothing here aims for you or sticks to anyone. These make it steadier. Set them after you add
+the controls, because Starling keeps the first two with each layout.
+
+| Where | Set | Why |
+|---|---|---|
+| **H > Aiming** | **Gyroscope Aiming** on, **Gyroscope Sensitivity** 150% | Tilt the phone for the last few degrees. A thumb is too thick for those |
+| **H > Recommended** | **Touch Look Sensitivity** 60% | At 100% a swipe over half the screen turns you 158 degrees. At 60% it is 95 |
+| **Options > Accessibility Settings** | **FOV Effects** and **Damage Tilt** to 0, **View Bobbing** off | Every sprint, W-tap and hit you take moves the picture otherwise |
+| **Options** | **FOV** 70 | A player looks 43% wider than at 90 |
+| **Options > Video Settings** | **Attack Indicator**: **Crosshair** | With a sword, a mark shows when your hit is full and the player is in reach |
+
+The numbers are a place to start. If you turn past players, go lower. If you can't keep up, go higher.
+
+- **Thumb for the big turns, tilt for the small ones.** Bring the crosshair near them with a swipe, then finish with a tilt.
+- **Hit with your right index finger** on the faint **HIT** at the top. It doesn't move your aim, and your thumb stays on it.
+- **Start your swipes in the empty middle,** where the picture says *aim here*. A swipe that starts on **HIT** is a wasted hit.
+- **Aim at the chest,** and keep the crosshair at that height when nobody is near.
+- **Move with them.** When they step to a side, step the same way. Then your crosshair has less to do.
+- **Wait for the bar.** One full hit on target beats three weak ones that miss.
+
+To practise, run circles around a pig in a world of your own and keep the crosshair on it, first without hitting.
 
 The double hit goes by Java's usual rule that a stronger hit still counts just after a weaker one. A server with its own
 knockback can differ.
@@ -49,6 +73,7 @@ a hit is full.
 ## Change it
 
 `python3 make.py` makes the `.smod`, the layout in it and the picture again from the list at its top. It checks that no
-buttons overlap, that nothing sits on the hotbar or the scoreboard, and that one tap is never more than one hit. It follows
-the rules of Starling 0.9.3's importer, but it does not run Starling. After a change, raise `EDITION` in `src/lib.rs`, or
-phones that have the mod keep the layout they got before. `cargo test` tests the mod itself.
+buttons overlap, that nothing sits on the hotbar or the scoreboard, that one tap is never more than one hit, and that the
+index fingers' taps leave the aim alone. It follows the rules of Starling 0.9.3's importer, but it does not run Starling.
+After a change, raise `EDITION` in `src/lib.rs`, or phones that have the mod keep the layout they got before.
+`cargo test` tests the mod itself.
