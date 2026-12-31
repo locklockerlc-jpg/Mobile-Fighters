@@ -1,7 +1,7 @@
 # 🐷🏒 Pig Hockey controls for Starling
 
 A touch layout for hitting a pig over the ice: dribble it softly, or W-tap and send it far.
-Every button is one key. No macros, no auto-click, no aim help.
+Every button is one key. No auto-click, no aim help, and no macros unless you turn on [Auto W-tap](#auto-w-tap).
 
 <img src="layout.png" alt="The stick and a W-TAP button on the left, HIT, W-TAP, SPRINT and JUMP on the right" width="700">
 
@@ -13,8 +13,8 @@ open it with **Starling**. It says *Touch controls imported*, and you have them.
 Doesn't your phone offer Starling? Then open **H > Controls > Control Presets > Import** in the game, and pick the file.
 
 **Or the way you add any mod:** copy the link above, paste it in the search box of **Mods**, and tap **Import .smod**.
-Then **Play**, **Options > Mods > Compile**, and **Restart now**. The controls come on by themselves, once. After that you
-can turn the mod off: the controls stay.
+Then **Play**, **Options > Mods > Compile**, and **Restart now**. The controls come on by themselves, once. If you turn
+the mod off later, the controls stay.
 
 Then tap **SPRINT** once, so that it lights up. Opening the chat or a menu turns it off again.
 
@@ -64,12 +64,16 @@ To practise, run circles around a pig in a world of your own and keep the crossh
 The double hit goes by Java's usual rule that a stronger hit still counts just after a weaker one. A server with its own
 knockback can differ.
 
-## The auto layout
+## Auto W-tap
 
-[`pig-hockey-auto.smod`](pig-hockey-auto.smod?raw=true) is a layout of its own. Its **AUTO** buttons hit and tap S at once,
-so every hit is a far one. **That is a macro.** Use it only where the owner of the server allows it: others may ban you.
-Open it with Starling, like the first file. It can't be pasted as a link in **Mods**. Tap **AUTO**, don't hold it: you
-walk back as long as you hold. To dribble, turn **SPRINT** off.
+A setting of the mod, **off** until you turn it on: **Options > Mods > Pig Hockey > Config > Auto W-tap**. After each hit
+of yours it lets go of forward for a moment, so the next hit is a far one too. You still aim and hit yourself.
+
+**That is a macro.** Turn it on only where the owner of the server allows it, and off before you play anywhere else:
+others may ban you. It works only while **SPRINT** is lit, so turn that off to dribble.
+
+It needs the mod installed and compiled (the second way above), and the mod has to stay on. The quick way gives you
+the buttons only.
 
 ## Make it smooth
 

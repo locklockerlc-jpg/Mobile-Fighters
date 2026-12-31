@@ -67,8 +67,7 @@ def place(x, y, w, h):
     }
 
 
-def layout(auto=False):
-    """`auto`: each HIT taps S too, which is a macro. Only for a server whose owner allows it."""
+def layout():
     styles, buttons = {}, []
     for i, (label, (kind, code), x, y, h, w, colours, opacity, look, stays) in enumerate(BUTTONS):
         style = f"{colours[0]:08X}-{opacity}-{'round' if w == h else 'bar'}"
@@ -99,7 +98,7 @@ def layout(auto=False):
             "darkStyle": look_of,
         }
         buttons.append({
-            "text": {"default": "AUTO" if auto and label == "HIT" else label, "matchQueue": []},
+            "text": {"default": label, "matchQueue": []},
             "uuid": ident(f"button {i}"),
             "position": place(x, y, w, h),
             "buttonSize": {
@@ -114,9 +113,7 @@ def layout(auto=False):
             "buttonStyle": ident(style),
             "textAlignment": "Center",
             "visibilityType": "in_game",
-            "clickEvents": [{"type": kind, "key": code}]
-            # After the hit: the hit still counts as a sprinting one
-            + ([{"type": "key", "key": "GLFW_KEY_S"}] if auto and label == "HIT" else []),
+            "clickEvents": [{"type": kind, "key": code}],
             "isSwipple": False,
             "isPenetrable": look,
             "isToggleable": stays,
@@ -124,9 +121,9 @@ def layout(auto=False):
     x, y, size = STICK
     return {
         "info": {
-            "name": {"default": "Pig Hockey Auto" if auto else "Pig Hockey", "matchQueue": []},
+            "name": {"default": "Pig Hockey", "matchQueue": []},
             "author": {"default": "looblca", "matchQueue": []},
-            "description": {"default": "HIT also W-taps. Only where the server owner allows it" if auto else "One key a button, no macros", "matchQueue": []},
+            "description": {"default": "One key a button, no macros", "matchQueue": []},
             "versionCode": 3,
             "versionName": "1.2",
         },
@@ -166,7 +163,7 @@ TOKENS = {
 }
 
 
-def imported(made, auto=False):
+def imported(made):
     """The buttons as Starling keeps them: a centre, a size and two ratios (`Widget::button`)."""
     out = []
     aspect = WIDE / HIGH
@@ -179,12 +176,10 @@ def imported(made, auto=False):
         size = (fw * aspect * fh) ** 0.5
         ratios = fw * aspect / size, fh / size
         assert 0.045 <= size <= 0.45 and all(0.4 <= r <= 3.2 for r in ratios), "Starling would resize it"
-        keys = [TOKENS[e["key"]] for e in b["clickEvents"]]
-        hits = keys[0] == "key.mouse.left"
-        assert keys[1:] == (["key.keyboard.s"] if auto and hits else []), "one key a button"
+        assert len(b["clickEvents"]) == 1, "one key a button"
         out.append({
             "label": b["text"]["default"],
-            "token": keys[0],
+            "token": TOKENS[b["clickEvents"][0]["key"]],
             "centre": (x / WIDE + fw / 2, y / HIGH + fh / 2),
             "size": (size * ratios[0], size * ratios[1]),
             "stays": b["isToggleable"],
@@ -399,7 +394,8 @@ def icon(to):
 
 # --- The .smod ---
 
-INSIDE = ["sunrise-mod.toml", "Cargo.toml", "Cargo.lock", "src/lib.rs", "layout.json", "icon.png"]
+INSIDE = ["sunrise-mod.toml", "Cargo.toml", "Cargo.lock", "src/lib.rs", "layout.json", "icon.png",
+          "assets/pig_hockey/lang/en_us.json"]
 
 
 def pack(to):
@@ -416,17 +412,6 @@ def pack(to):
         assert imported(json.loads(smod.read("layout.json"))) == imported(layout())
 
 
-def pack_auto(to):
-    """Only the layout, no mod: it is opened, not compiled."""
-    made = layout(auto=True)
-    check_places(imported(made, auto=True))
-    entry = zipfile.ZipInfo("layout.json", (2026, 1, 1, 0, 0, 0))
-    entry.compress_type = zipfile.ZIP_DEFLATED
-    entry.external_attr = 0o100644 << 16
-    with zipfile.ZipFile(to, "w") as smod:
-        smod.writestr(entry, json.dumps(made, indent=1) + "\n")
-
-
 if __name__ == "__main__":
     made = layout()
     buttons = imported(made)
@@ -437,5 +422,4 @@ if __name__ == "__main__":
     picture(buttons, HERE / "layout.png")
     icon(HERE / "icon.png")
     pack(HERE / "pig-hockey.smod")
-    pack_auto(HERE / "pig-hockey-auto.smod")
     print(f"{len(buttons)} buttons, all checks passed")
